@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import os
@@ -16,8 +15,8 @@ from .contracts import DSH_PROMPT, RESULT_SCHEMA, SCHEMA, Budget, Candidate, Con
 from .evaluation.evidence import render_trajectory
 from .evaluation.harbor import HarborCase, HarborEvaluator
 from .protocol import InvalidRequest, _model_config
-from .workflow_profiles import SKILL
 from .workflow_harness import WorkflowHarness
+from .workflow_profiles import SKILL
 
 
 def trial_summary(trial):
@@ -108,23 +107,6 @@ class Experiment:
             "deliverables": trial.deliverables,
         }
 
-    async def evaluate_candidate(self, value):
-        if self.probe_calls:
-            raise OptimizationError("The analysis Agent may request exactly one candidate probe")
-        proposed = candidate(value, self.context.baseline)
-        self.probe_calls += 1
-        # Cancellation must await Harbor's native environment cleanup before releasing the Job.
-        stop = threading.Event()
-        task = asyncio.create_task(asyncio.to_thread(self.trial, self.context.case_id, proposed, "probe", stop))
-        try:
-            trial = await asyncio.shield(task)
-            self.proposed = proposed
-            return self.observation(trial)
-        except asyncio.CancelledError:
-            stop.set()
-            await asyncio.gather(task, return_exceptions=True)
-            raise
-
     def usage(self):
         return {
             "agent_turns": self.agent_turns,
@@ -153,29 +135,22 @@ class Experiment:
         if len(prompt.encode()) > 1_000_000:
             raise OptimizationError("Analysis evidence exceeds input limit; no silent truncation")
         self.agent_turns += 1
-        if DSH_PROMPT in ctx.baseline.files:
-            self.reply = self.runtime.run(
-                prompt, self.remaining(), None, self.output / "agent", self.cancelled, mode="dsh-optimize",
-            )
-            proposal = self.reply["value"]
-            if not isinstance(proposal, dict) or set(proposal) != {"text", "personaPrefix"}:
-                raise OptimizationError("DSH optimizer must return text and personaPrefix")
-            frozen = candidate(
-                {"text": proposal["text"], "files": [
-                    {"path": DSH_PROMPT, "content": json.dumps({"personaPrefix": proposal["personaPrefix"]}, ensure_ascii=False)},
-                ]},
-                ctx.baseline,
-            )
-            if frozen.content_sha256 == ctx.baseline.content_sha256:
-                raise OptimizationError("DSH proposal did not change the baseline")
-            self.trial(ctx.case_id, frozen, "probe")
-        else:
-            self.reply = self.runtime.run(
-                prompt, self.remaining(), self.evaluate_candidate, self.output / "agent", self.cancelled,
-            )
-            if self.probe_calls != 1 or self.proposed is None:
-                raise OptimizationError("The analysis Agent must inspect one real candidate probe")
-            frozen = candidate(self.reply["value"], ctx.baseline, self.proposed.files)
+        self.reply = self.runtime.run(
+            prompt, self.remaining(), None, self.output / "agent", self.cancelled, mode="dsh-optimize",
+        )
+        proposal = self.reply["value"]
+        if not isinstance(proposal, dict) or not {"text", "personaPrefix"} <= set(proposal) or set(proposal) - {"text", "personaPrefix", "skills"} or not isinstance(proposal.get("skills", []), list):
+            raise OptimizationError("DSH optimizer must return text and personaPrefix")
+        frozen = candidate(
+            {"text": proposal["text"], "files": [
+                {"path": DSH_PROMPT, "content": json.dumps({"personaPrefix": proposal["personaPrefix"]}, ensure_ascii=False)},
+                *proposal.get("skills", []),
+            ]},
+            ctx.baseline,
+        )
+        if frozen.content_sha256 == ctx.baseline.content_sha256:
+            raise OptimizationError("DSH proposal did not change the baseline")
+        self.trial(ctx.case_id, frozen, "probe")
         self.remaining()
         # Freeze before fresh comparisons; neither rewards nor held-out Cases reach the Agent.
         (self.output / "candidate.json").write_text(json.dumps(frozen.to_dict(), ensure_ascii=False), encoding="utf-8")
@@ -349,7 +324,7 @@ def run_payload(payload: dict, cancelled=None) -> dict:
         "model": model.model,
         "analysis_reasoning_effort": os.environ.get("OPENFLYWHEEL_CODEX_REASONING_EFFORT", "low"),
         "target_reasoning_effort": "low",
-        "runtime": "codex-app-server@0.160.0",
+        "runtime": "dsh-brain@0.2.2-alpha.2",
     }
     result["environment"] = {"backend": "docker", "cpus": 1, "memory_mb": 1024}
     with os.fdopen(os.open(output / "result.json", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as report:

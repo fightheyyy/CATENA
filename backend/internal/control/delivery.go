@@ -74,7 +74,7 @@ func (s *HTTPServer) deliverVersion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	event := map[string]any{"job_id": id, "artifact_id": input.Artifact, "version": input.Version,
-		"version_id": version.ID, "content_sha256": version.Hash, "recorded_by": traceOwnerID(user), "exported_at": time.Now().UTC()}
+		"version_id": version.ID, "content_sha256": version.Hash, "recorded_by": traceOwnerID(user), "exported_at": time.Now().UTC(), "status": "pending_operator_delivery"}
 	data, _ := json.Marshal(event)
 	_, err = tx.ExecContext(ctx, `UPDATE spiral_evolution_jobs SET document=jsonb_set(document,'{deliveries}',
 		COALESCE(document->'deliveries','[]'::jsonb) || jsonb_build_array($2::jsonb)) WHERE job_id=$1`, id, data)

@@ -122,7 +122,7 @@ func (s analysisWorkflow) execute(ctx context.Context, lease AnalysisLease, job 
 			return errors.New("registered Case and human-started Analysis reference are required")
 		}
 		if len(options.Baseline) == 0 || bytes.Equal(options.Baseline, []byte("null")) {
-			options.Baseline = json.RawMessage(`{"AGENTS.md":"Complete the supplied task faithfully."}`)
+			options.Baseline = json.RawMessage(`{"dsh-system-prompt.json":"{\"personaPrefix\":\"Complete the supplied task faithfully.\"}"}`)
 		}
 		evidence, err := json.Marshal(struct {
 			Pack      *AnalysisEvidencePack `json:"pack"`

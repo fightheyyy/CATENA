@@ -20,7 +20,7 @@ ENV OPENFLYWHEEL_DSH_BUNDLE=/opt/dsh.tar
 COPY engine/pyproject.toml ./
 COPY engine/catena_engine ./catena_engine
 RUN git --version || (sed -i "s|http://deb.debian.org|https://deb.debian.org|g" /etc/apt/sources.list.d/debian.sources && apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*)
-RUN pip install --no-compile ".[evaluation,sandbox]" \
+RUN pip install --no-compile ".[evaluation]" \
   && useradd --system --uid 1001 --create-home catena-engine
 RUN mkdir -p /var/lib/catena-engine/executions /var/lib/catena-engine/runs && chown -R catena-engine:catena-engine /var/lib/catena-engine
 USER catena-engine

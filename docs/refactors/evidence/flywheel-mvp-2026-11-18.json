@@ -1,0 +1,69 @@
+{
+  "date": "2026-11-18",
+  "timezone": "Asia/Shanghai",
+  "environment": "local Go/PostgreSQL, resident Bun/DSH, actual local Responses-compatible model, Harbor Docker, Collector/Kafka/ClickHouse",
+  "source": "existing local Harbor benchmark failure Trace",
+  "workflow": {
+    "id": "flywheel-1794932094157-ed8194e1bb5ac5b4",
+    "state": "awaiting_review",
+    "analysis_job_id": "analysis-job-1794932094178-38af29befce93e9f",
+    "improvement_job_id": "analysis-job-1794932147403-8a0fedc7264937d5",
+    "followup_traces": []
+  },
+  "analysis_job_id": "analysis-job-1794932094178-38af29befce93e9f",
+  "improvement_job_id": "analysis-job-1794932147403-8a0fedc7264937d5",
+  "candidate_id": "962945f52998cdc3256e0a328d7f3e86cb94abd6123fcffcbb076026eb603240",
+  "comparisons": [
+    {
+      "case_id": "train",
+      "held_out": false,
+      "baseline": {
+        "reward": 0
+      },
+      "candidate": {
+        "reward": 1
+      },
+      "baseline_trial": "c1beae5aa5194fa193f7af4dee287987",
+      "candidate_trial": "2a476278f5dd472b9523f07018c6a00b"
+    },
+    {
+      "case_id": "validation",
+      "held_out": true,
+      "baseline": {
+        "reward": 0
+      },
+      "candidate": {
+        "reward": 1
+      },
+      "baseline_trial": "f3830c9a7fa941629a59d2559b234efe",
+      "candidate_trial": "85a2d16f791745e28a52aac1f3ac61e3"
+    }
+  ],
+  "review_method": "Explicit operator-invoked acceptance script submitted adoption; no production deployment",
+  "delivery": {
+    "artifact_id": "artifact-a108cfa82616507eebdd090e6ff7c217",
+    "content_sha256": "c33939b9127e752df86f01349e5cc31aa51ee43ebdf1a0b31ce1fef617d45fa6",
+    "exported_at": "2026-11-17T16:17:48.428219Z",
+    "job_id": "analysis-job-1794932147403-8a0fedc7264937d5",
+    "recorded_by": "local",
+    "status": "pending_operator_delivery",
+    "version": "candidate",
+    "version_id": "962945f52998cdc3256e0a328d7f3e86cb94abd6123fcffcbb076026eb603240"
+  },
+  "followup_trace": {
+    "linked_at": "2026-11-17T16:17:50.648368Z",
+    "trace_id": "24fe704767e042d0a08cfb4b991fc8b9",
+    "version_id": "962945f52998cdc3256e0a328d7f3e86cb94abd6123fcffcbb076026eb603240"
+  },
+  "tests": {
+    "resident_worker": "Real Docker/Bun/DSH workers and PostgreSQL with controlled model HTTP fixture; concurrency, isolation, SIGKILL takeover, Context restore, stale fencing, active drain",
+    "opensandbox": "Real OpenSandbox service; shell output, same-turn filesystem reuse and cleanup"
+  },
+  "limits": [
+    "Trace intake and pending operator delivery; no automated GitHub Issue import or PR creation",
+    "Training and held-out exact-output fixtures establish integration on two cases",
+    "Inference may repeat after a worker crash; uncertain shell effects require review",
+    "Historical Codex-native checkpoints require a new Session"
+  ],
+  "failed_attempts": "Earlier model timeout, local collector port change and a transient lease loss were observed. Configuration/runtime fixes were applied and the full chain was rerun to completion."
+}

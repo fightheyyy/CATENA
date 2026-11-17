@@ -28,3 +28,35 @@ The follow-up also passed with encrypted checkpoints after a Core restart. Job `
 On 2026-11-16 (Asia/Shanghai), the original SuperDuck Brain kernel, SessionRuntime and Skill modules ran in OpenSandbox. Analysis jobs `analysis-job-1794794260579-b5bb0213dde03699` and `analysis-job-1794794279147-c06e0e2f49576a1d` shared one session. The second model turn restored the native JSONL from PostgreSQL, recalled `OMA-Olive-247` from the previous turn and cited the original verifier span. A separate sandbox image check replaced the analysis Skill and called a Cordis extension tool through the OMA session.
 
 Improvement job `analysis-job-1794794351389-e5cf0f480992542b` used the OMA Brain to propose a DSH persona change. Harbor independently gave the baseline and candidate rewards of `0` and `1` on both the training and held-out cases.
+
+## Resident DSH Brain convergence, 2026-11-18
+
+The current worker imports published MIT-licensed DSH packages. The OMA checkout
+is an architectural reference. The TypeScript/Bun worker remains running and
+claims multiple isolated Sessions from Go/PostgreSQL. Python launches no Brain
+processes. The OpenSandbox SDK provisions only opted-in shell execution.
+
+The real PostgreSQL/Docker worker test passed concurrent Sessions, tenant Context
+isolation, actual SIGKILL takeover, native Context recovery, rejected stale fences,
+revoked stale capabilities and graceful drain with an active turn. Model responses
+in this protocol test use a controlled HTTP fixture. A separate real OpenSandbox
+test verified command execution, same-turn filesystem reuse and cleanup.
+
+The full API workflow also ran with the actual local model and real Harbor task
+containers. Workflow `flywheel-1794932094157-ed8194e1bb5ac5b4` automatically
+completed investigation and independent evaluation. Training and held-out rewards
+were both baseline `0`, candidate `1`. The acceptance script explicitly submitted
+adoption, exported the version and ingested a new Harbor observation through
+Collector/Kafka/ClickHouse. It then associated that same-Agent Trace with the
+exported candidate. No production deployment occurred.
+
+The [acceptance record](refactors/evidence/flywheel-mvp-2026-11-18.json) contains
+job, trial, version, delivery and follow-up Trace identities. Earlier attempts
+encountered a provider timeout, a changed local Collector port and a transient
+lease loss. The full workflow was rerun after correction.
+
+This MVP accepts Traces and prepares reviewable exports. GitHub Issue intake and
+automated PR creation are outside this delivered path. Inference may repeat
+after a crash. Potentially dispatched shell operations stop for review instead
+of automatic takeover. Native Context checkpoints are bounded to 8 MiB before
+compression.

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlparse
 
-from ..contracts import DSH_PROMPT, Candidate, OptimizationError, Trial, safe_id
+from ..contracts import Candidate, OptimizationError, Trial, safe_id
 from ..protocol import ModelConfig
 from ..runtime.cancellation import cancellable
 
@@ -102,8 +102,8 @@ class HarborEvaluator:
         from harbor.models.trial.config import AgentConfig, EnvironmentConfig, TaskConfig
         from harbor.models.trial.paths import TrialPaths
 
+        from .dsh_agent import CREDENTIALS
         from .evidence import read_deliverables, read_trajectory
-        from .harbor_agent import CREDENTIALS
 
         case = self.cases[case_id]
         if task_digest(case.path) != case.sha256:
@@ -116,9 +116,7 @@ class HarborEvaluator:
             )
         }
         # No default/shared provider: use the owner model, pinned runtime and low effort.
-        dsh = DSH_PROMPT in candidate.files
-        agent = ("catena_engine.evaluation.dsh_agent:DSHAgent" if dsh
-                 else "catena_engine.evaluation.harbor_agent:RSICodex")
+        agent = "catena_engine.evaluation.dsh_agent:DSHAgent"
         config = JobConfig(
             job_name=trial_id,
             jobs_dir=self.output,
@@ -134,9 +132,6 @@ class HarborEvaluator:
                     kwargs={
                         "credential_ref": trial_id,
                         "harness_files": dict(candidate.files),
-                        **({} if dsh else {
-                            "version": "0.160.0", "reasoning_effort": "low", "web_search": "disabled",
-                        }),
                     },
                 )
             ],

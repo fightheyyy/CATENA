@@ -5,6 +5,8 @@ import AgentLoop from "@deepseek-ai/dsh-agent-loop";
 import LlmRuntime, { LlmAdapter, createUserMessage } from "@deepseek-ai/dsh-llm";
 import SessionStore, { SessionId } from "@deepseek-ai/dsh-session";
 import SessionProjection from "@deepseek-ai/dsh-session-projection";
+import Skills from "@deepseek-ai/dsh-skill";
+import * as ToolSkill from "@deepseek-ai/dsh-tool-skill";
 import SystemPrompt from "@deepseek-ai/dsh-system-prompt";
 import * as NativeExecutor from "@deepseek-ai/dsh-tool-executor-native";
 import ToolRuntime from "@deepseek-ai/dsh-tools";
@@ -15,7 +17,7 @@ import assert from "node:assert/strict";
 const input = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const request = JSON.parse((await input.next()).value);
 const config = JSON.parse(await readFile(process.argv[2], "utf8"));
-assert.deepEqual(Object.keys(config), ["personaPrefix"]);
+assert.ok(Object.keys(config).every(key => ["personaPrefix", "skills"].includes(key)));
 assert.equal(typeof config.personaPrefix, "string");
 assert.ok(config.personaPrefix.trim() && !config.personaPrefix.includes("{{"));
 const textOf = message => typeof message.content === "string"
@@ -76,7 +78,14 @@ try {
     sessionId: SessionId(request.run_id),
     meta: { cwd: process.cwd() },
     agentOptions: { provider: "openflywheel", model: request.model },
-    setup(scope) {
+    async setup(scope) {
+      scope.provide("workingDirectory", { ensure: async () => process.cwd() });
+      await scope.plugin(Skills);
+      for (const [name, content] of Object.entries(config.skills ?? {})) {
+        assert.equal(typeof content, "string");
+        scope.get("skills").register({ name, description: name, content, source: "bundled" });
+      }
+      await scope.plugin(ToolSkill);
       scope.on("session/event", (session, event) => {
         if (session.id !== request.run_id) return;
         if (event.type === "assistant/message") final = textOf(event.data.message);
@@ -85,7 +94,7 @@ try {
     },
   });
   handle.agent.followup(createUserMessage({ source: { kind: "user" },
-    content: [{ type: "text", text: request.input }] }));
+    content: [{ type: "text", text: Object.keys(config.skills ?? {}).map(name => "/" + name).join(" ") + "\n" + request.input }] }));
   await handle.agent.whenIdle();
   if (!completed || !final) throw new Error("DSH turn failed");
   console.log(JSON.stringify({ text: final, usage }));

@@ -36,8 +36,6 @@ class ToolCallback:
                 raise OptimizationError("workflow callback expired or invalid")
             if self.mode == "analyze" and tool in ("list_traces", "get_trace"):
                 operation = self.operation(tool, arguments)
-            elif self.mode == "improve" and tool == "evaluate_candidate":
-                operation = self.operation(arguments)
             else:
                 raise OptimizationError("tool outside the workflow profile")
             return asyncio.run(cancellable(operation, self))

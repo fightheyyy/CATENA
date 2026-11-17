@@ -358,6 +358,9 @@ func (s *HTTPServer) currentSessionUser(r *http.Request) (User, error) {
 }
 
 func (s *HTTPServer) requireUser(w http.ResponseWriter, r *http.Request) (*User, bool) {
+	if principal, ok := r.Context().Value(flywheelPrincipalKey{}).(*User); ok {
+		return principal, true
+	}
 	if platformUser, handled, ok := s.requirePlatformGatewayUser(w, r); handled {
 		return platformUser, ok
 	}

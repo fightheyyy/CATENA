@@ -25,7 +25,9 @@ services:
       OPENFLYWHEEL_COLLECTOR_URL: http://otel-gateway:4318
       NO_PROXY: localhost,127.0.0.1,otel-gateway,catena-engine,clickhouse,postgres
       no_proxy: localhost,127.0.0.1,otel-gateway,catena-engine,clickhouse,postgres
-      # Trusted workflow and provider services. The Sandbox gateway exposes only capability routes.
+      # Brain ownership is claimed from Go. Tool sandboxes never run the Agent Loop.
+      OPENFLYWHEEL_BRAIN_TOKEN: ${OPENFLYWHEEL_BRAIN_TOKEN:-}
+      OPENFLYWHEEL_BRAIN_GATEWAY_URL: ${OPENFLYWHEEL_BRAIN_GATEWAY_URL:-http://127.0.0.1:18788}
       OPENFLYWHEEL_SANDBOX_RUNNER_URL: ${OPENFLYWHEEL_SANDBOX_RUNNER_URL:-}
       OPENFLYWHEEL_SANDBOX_RUNNER_TOKEN: ${OPENFLYWHEEL_SANDBOX_RUNNER_TOKEN:-}
       OPENFLYWHEEL_SANDBOX_GATEWAY_URL: ${OPENFLYWHEEL_SANDBOX_GATEWAY_URL:-}
@@ -33,7 +35,7 @@ services:
       OPENFLYWHEEL_ENGINE_URL: http://catena-engine:8790
       OPENFLYWHEEL_ENGINE_REQUEST_TIMEOUT: ${OPENFLYWHEEL_ENGINE_REQUEST_TIMEOUT:-20m}
       OPENFLYWHEEL_ENGINE_TOKEN: ${OPENFLYWHEEL_ENGINE_TOKEN:-catena-local-engine-token-change-me}
-      OPENFLYWHEEL_JOB_WORKERS: ${OPENFLYWHEEL_JOB_WORKERS:-1}
+      OPENFLYWHEEL_JOB_WORKERS: ${OPENFLYWHEEL_JOB_WORKERS:-4}
       OPENFLYWHEEL_JOB_MAX_ATTEMPTS: ${OPENFLYWHEEL_JOB_MAX_ATTEMPTS:-3}
       OPENFLYWHEEL_JOB_LEASE_TTL: ${OPENFLYWHEEL_JOB_LEASE_TTL:-30s}
       OPENFLYWHEEL_JOB_HEARTBEAT: ${OPENFLYWHEEL_JOB_HEARTBEAT:-5s}
@@ -79,7 +81,6 @@ services:
     pids_limit: 128
     environment:
       OPENFLYWHEEL_CONTROL_URL: http://catena-core:8787
-      OPENFLYWHEEL_CODEX_REASONING_EFFORT: ${OPENFLYWHEEL_CODEX_REASONING_EFFORT:-low}
       OPENFLYWHEEL_ENGINE_EXECUTIONS_ROOT: /var/lib/catena-engine/executions
       OPENFLYWHEEL_RUNS_ROOT: /var/lib/catena-engine/runs
       OPENFLYWHEEL_CASES_MANIFEST: ${OPENFLYWHEEL_CASES_MANIFEST:-}

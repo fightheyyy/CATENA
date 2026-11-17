@@ -18,7 +18,10 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 
 def create_server(address, token="", improvement_handler=None, receipt_root=None):
     host, _, port = address.rpartition(":")
-    slots = threading.BoundedSemaphore(1)
+    concurrency = int(os.environ.get("OPENFLYWHEEL_ENGINE_CONCURRENCY", "4"))
+    if not 1 <= concurrency <= 32:
+        raise ValueError("Engine concurrency must be between 1 and 32")
+    slots = threading.BoundedSemaphore(concurrency)
     executions = Executions(receipt_root or os.environ.get("OPENFLYWHEEL_ENGINE_EXECUTIONS_ROOT", ".local/executions"))
 
     class Handler(BaseHTTPRequestHandler):

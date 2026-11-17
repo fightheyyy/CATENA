@@ -1,18 +1,9 @@
-FROM oven/bun@sha256:d1d312ea67533ef99807c10b89a0259b233a1559850a1a8e590998497a600e89 AS brain
+FROM oven/bun@sha256:d1d312ea67533ef99807c10b89a0259b233a1559850a1a8e590998497a600e89
 WORKDIR /opt/openflywheel-brain
-COPY engine/oma-brain/upstream/package.json engine/oma-brain/upstream/bun.lock engine/oma-brain/upstream/bunfig.toml ./
+COPY engine/brain/package.json engine/brain/bun.lock ./
 RUN bun install --frozen-lockfile --production
-COPY engine/oma-brain/upstream/src ./src
-COPY engine/oma-brain/*.ts ./
-COPY engine/oma-brain/profiles ./profiles
-
-FROM python:3.12-slim
-RUN useradd -m -u 1000 worker && mkdir -p /workspace
-COPY --from=brain /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=brain /opt/openflywheel-brain /opt/openflywheel-brain
-COPY engine/pyproject.toml /opt/engine/
-COPY engine/catena_engine/ /opt/engine/catena_engine/
-RUN pip install --no-cache-dir '/opt/engine[sandbox]'
-USER worker
-WORKDIR /workspace
-CMD ["python", "-m", "catena_engine.sandbox"]
+COPY engine/brain/*.ts ./
+COPY engine/brain/profiles ./profiles
+COPY engine/brain/skills ./skills
+USER bun
+CMD ["bun", "worker.ts"]

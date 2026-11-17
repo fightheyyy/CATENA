@@ -12,8 +12,8 @@ from pathlib import Path
 
 from .contracts import OptimizationError, safe_id
 from .protocol import ModelConfig
-from .workflow_profiles import SKILL
 from .workflow_harness import WorkflowHarness
+from .workflow_profiles import SKILL
 
 
 def validate_report(value, refs):
@@ -135,7 +135,7 @@ def run_payload(payload, cancelled=None):
         "evidence_refs": sorted(queries.refs), "tool_evidence": queries.calls,
         "experiment_id": output.name,
         "strategy": {"name": "trace-investigation", "skill_sha256": hashlib.sha256(skill.read_bytes()).hexdigest()},
-        "model": {"provider": runtime.model.provider, "model": runtime.model.model, "runtime": "codex-app-server@0.160.0"},
+        "model": {"provider": runtime.model.provider, "model": runtime.model.model, "runtime": "dsh-brain@0.2.2-alpha.2"},
         "usage": {"agent_turns": 1, "tool_calls": len(queries.calls), "input_tokens": reply["input_tokens"], "output_tokens": reply["output_tokens"], "attempted_trials": 0},
     }
     with os.fdopen(os.open(output / "result.json", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:

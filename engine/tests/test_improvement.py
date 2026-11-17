@@ -1,4 +1,3 @@
-import asyncio
 import json
 import threading
 from dataclasses import replace
@@ -50,23 +49,20 @@ class Runtime:
     def preflight(self):
         pass
 
-    def run(self, prompt, timeout, evaluate_candidate, output, cancelled):
+    def run(self, prompt, timeout, tool, output, cancelled, *, mode):
         self.prompts.append(prompt)
-        value = {
-            "text": "Hypothesis: missing tool. Evidence: trace-one.",
-            "files": [{"path": "AGENTS.md", "content": "Check tool availability; use portable search."}],
-        }
-        evidence = asyncio.run(evaluate_candidate(value))
-        assert "HIDDEN_VERIFIER_SENTINEL" not in json.dumps(evidence)
-        assert "heldout" not in prompt
-        return {"value": value, "input_tokens": 10, "output_tokens": 2}
+        assert tool is None and mode == "dsh-optimize"
+        assert "HIDDEN_VERIFIER_SENTINEL" not in prompt and "heldout" not in prompt
+        return {"value": {"text": "Hypothesis: format error. Evidence: trace-one.",
+                          "personaPrefix": "Return the raw value."},
+                "input_tokens": 10, "output_tokens": 2}
 
 
 def context():
     return Context(
         "request",
         "training",
-        Candidate({"AGENTS.md": "Follow the task."}),
+        Candidate({DSH_PROMPT: '{"personaPrefix":"Follow the task."}'}),
         "Observed missing search tool.",
         ("trace-one",),
     )
@@ -77,7 +73,7 @@ def payload():
         "schema": SCHEMA,
         "request_id": "request",
         "case_id": "training",
-        "baseline": {"AGENTS.md": "Follow the task."},
+        "baseline": {DSH_PROMPT: '{"personaPrefix":"Follow the task."}'},
         "model": {
             "provider": "openai",
             "base_url": "https://example.test/v1",
@@ -140,35 +136,15 @@ def test_duplicate_files_and_mutable_candidate_rejected():
         ctx.baseline.files["AGENTS.md"] = "changed"
 
 
-def test_internal_analysis_skill_cannot_cross_into_target_harness(tmp_path):
-    from catena_engine.runtime.codex import SKILL
+def test_internal_analysis_skill_cannot_cross_into_target_harness():
+    from catena_engine.workflow_profiles import SKILL
 
-    experiment = Experiment(context(), Runtime(), Evaluator(), Budget(), 2, tmp_path)
     for path, content in [
         (".agents/skills/harness-improvement/SKILL.md", "host analysis instructions"),
         (".agents/skills/copied-analysis/SKILL.md", SKILL.read_text()),
     ]:
-        value = {
-            "text": "proposal",
-            "files": [{"path": "AGENTS.md", "content": "Inspect."}, {"path": path, "content": content}],
-        }
         with pytest.raises(OptimizationError, match="internal analysis Skill"):
-            asyncio.run(experiment.evaluate_candidate(value))
-    assert experiment.attempted_trials == 0
-
-
-def test_explicit_empty_composition_keeps_only_the_successfully_probed_harness(tmp_path):
-    class KeepProbed(Runtime):
-        def run(self, *args):
-            reply = super().run(*args)
-            reply["value"] = {"text": "Keep the probed proposal; no additional edits.", "files": []}
-            return reply
-
-    experiment = Experiment(context(), KeepProbed(), Evaluator(), Budget(), 2, tmp_path)
-    result = experiment.run([])
-    assert result["candidates"][0]["files"]["AGENTS.md"] == "Check tool availability; use portable search."
-    assert result["candidates"][0]["id"] == experiment.trials[1].candidate_id
-    assert result["compare"][0]["candidate"]["id"] != experiment.trials[1].id
+            candidate({"text": "proposal", "files": [{"path": path, "content": content}]}, context().baseline)
 
 
 @pytest.mark.parametrize(
@@ -191,14 +167,7 @@ def test_request_rejects_retired_options_and_unsafe_limits(patch):
         parse({**payload(), **patch})
 
 
-def test_probe_limit_and_failure_cannot_publish_candidate(tmp_path):
-    experiment = Experiment(context(), Runtime(), Evaluator(), Budget(), 2, tmp_path)
-    value = {"text": "proposal", "files": [{"path": "AGENTS.md", "content": "Inspect first."}]}
-    asyncio.run(experiment.evaluate_candidate(value))
-    with pytest.raises(OptimizationError, match="exactly one"):
-        asyncio.run(experiment.evaluate_candidate(value))
-    assert experiment.attempted_trials == 1
-
+def test_probe_failure_cannot_publish_candidate(tmp_path):
     class Bad(Evaluator):
         def probe(self, *args):
             return replace(super().probe(*args), valid=False)
@@ -220,19 +189,12 @@ def test_cancellation_waits_for_harbor_cleanup(tmp_path):
             raise OptimizationError("cancelled")
 
     experiment = Experiment(context(), Runtime(), Slow(), Budget(), 2, tmp_path)
-
-    async def run():
-        work = asyncio.create_task(
-            experiment.evaluate_candidate({"text": "x", "files": [{"path": "AGENTS.md", "content": "Inspect."}]})
-        )
-        await asyncio.to_thread(entered.wait, 2)
-        work.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await work
-
-    asyncio.run(run())
-    assert cleaned.is_set()
-    assert not experiment.cancelled.is_set()
+    thread = threading.Thread(target=lambda: pytest.raises(OptimizationError, experiment.run, []))
+    thread.start()
+    assert entered.wait(2)
+    experiment.cancelled.set()
+    thread.join(3)
+    assert cleaned.is_set() and not thread.is_alive()
 
 
 def test_private_api_runs_new_workflow_and_persists_only_safe_report(monkeypatch, tmp_path):
@@ -248,9 +210,16 @@ def test_private_api_runs_new_workflow_and_persists_only_safe_report(monkeypatch
     task.mkdir()
     (task / "task.toml").write_text('schema_version = "1.4"\nartifacts = ["/workspace/result.json"]\n')
     (task / "instruction.md").write_text("Inspect the amounts.")
+    heldout = tmp_path / "heldout"
+    heldout.mkdir()
+    (heldout / "task.toml").write_text((task / "task.toml").read_text())
+    (heldout / "instruction.md").write_text("Inspect held-out amounts.")
     manifest = tmp_path / "cases.json"
     manifest.write_text(
-        json.dumps({"training": {"path": str(task), "sha256": task_digest(task), "confirmed_by": "protocol-fixture"}})
+        json.dumps({
+            "training": {"path": str(task), "sha256": task_digest(task), "confirmed_by": "protocol-fixture"},
+            "heldout": {"path": str(heldout), "sha256": task_digest(heldout), "confirmed_by": "protocol-fixture"},
+        })
     )
     monkeypatch.setenv("OPENFLYWHEEL_CASES_MANIFEST", str(manifest))
     monkeypatch.setenv("OPENFLYWHEEL_RUNS_ROOT", str(tmp_path / "runs"))
@@ -258,10 +227,13 @@ def test_private_api_runs_new_workflow_and_persists_only_safe_report(monkeypatch
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         base = f"http://127.0.0.1:{server.server_port}"
-        status, receipt = call(base + "/v3/improve", payload(), "private")
+        request = {**payload(), "dataset_id": "frozen", "validation_case_ids": ["heldout"],
+                   "case_hashes": {"training": task_digest(task), "heldout": task_digest(heldout)},
+                   "budget": {"trials": 6}}
+        status, receipt = call(base + "/v3/improve", request, "private")
         assert status == 200 and receipt["state"] == "completed"
         result = receipt["output"]
-        assert result["status"] == "completed" and result["usage"]["attempted_trials"] == 4
+        assert result["status"] == "completed" and result["usage"]["attempted_trials"] == 6
         report = tmp_path / "runs" / result["experiment_id"] / "result.json"
         assert json.loads(report.read_text()) == result and report.stat().st_mode & 0o777 == 0o600
         assert "DO_NOT_PERSIST" not in report.read_text()
@@ -270,3 +242,13 @@ def test_private_api_runs_new_workflow_and_persists_only_safe_report(monkeypatch
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_dsh_candidate_inherits_prompt_and_adds_validated_skill():
+    ctx = context()
+    path = ".agents/skills/format-output/SKILL.md"
+    improved = candidate({"text": "A reusable output rule.", "files": [
+        {"path": path, "content": "---\nname: format-output\ndescription: Format values.\n---\nReturn the raw value."},
+    ]}, ctx.baseline)
+    assert improved.files[DSH_PROMPT] == ctx.baseline.files[DSH_PROMPT]
+    assert path in improved.files

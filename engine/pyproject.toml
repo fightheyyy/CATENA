@@ -17,7 +17,6 @@ build-backend = "setuptools.build_meta"
 include = ["catena_engine*"]
 
 [project.optional-dependencies]
-sandbox = ["opensandbox==1.2.0"]
 evaluation = [
   "harbor==0.23.0",
 ]

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,6 +20,11 @@ type SandboxConfig struct {
 
 func SandboxConfigFromEnv() (SandboxConfig, error) {
 	c := SandboxConfig{os.Getenv("OPENFLYWHEEL_SANDBOX_RUNNER_URL"), os.Getenv("OPENFLYWHEEL_SANDBOX_RUNNER_TOKEN"), os.Getenv("OPENFLYWHEEL_SANDBOX_GATEWAY_URL")}
+	if token := os.Getenv("OPENFLYWHEEL_BRAIN_TOKEN"); token != "" {
+		c.Token = token
+		c.Gateway = os.Getenv("OPENFLYWHEEL_BRAIN_GATEWAY_URL")
+		c.URL = c.Gateway
+	}
 	if c == (SandboxConfig{}) {
 		return c, nil
 	}
@@ -31,9 +35,8 @@ func SandboxConfigFromEnv() (SandboxConfig, error) {
 			return SandboxConfig{}, errors.New("sandbox URLs must be HTTP origins")
 		}
 	}
-	u, _ := url.Parse(c.Gateway)
-	if net.ParseIP(u.Hostname()) == nil || len(c.Token) < 32 {
-		return SandboxConfig{}, errors.New("sandbox gateway must use a numeric IP and runner token must have at least 32 characters")
+	if len(c.Token) < 32 {
+		return SandboxConfig{}, errors.New("Brain token must have at least 32 characters")
 	}
 	return c, nil
 }
@@ -54,6 +57,7 @@ type sandboxTurnAccess struct {
 	profile  string
 	mu       sync.Mutex
 	requests int
+	brain    *brainLease
 }
 
 type workflowTurn struct {
@@ -94,6 +98,14 @@ func (s *HTTPServer) liveWorkflow(ctx context.Context, access *workflowAccess) b
 	}
 	check, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	if store, ok := s.store.(*PostgresStore); ok {
+		var live bool
+		err := store.db.QueryRowContext(check, `SELECT EXISTS(SELECT 1 FROM spiral_evolution_jobs
+            WHERE job_id=$1 AND worker_id=$2 AND fencing_token=$3 AND state='running'
+            AND lease_until>clock_timestamp() AND NOT cancel_requested)`,
+			access.lease.JobID, access.lease.WorkerID, access.lease.Fence).Scan(&live)
+		return err == nil && live
+	}
 	cancelled, err := s.store.HeartbeatAnalysisJob(check, access.lease, s.jobs.config.LeaseTTL)
 	return err == nil && !cancelled
 }
@@ -142,6 +154,7 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 		"run_id": access.lease.JobID, "model": credentials.Model, "token": token,
 		"gateway":      s.sandbox.Gateway + "/internal/harness/model",
 		"tool_gateway": s.sandbox.Gateway + "/internal/harness/tool",
+		"callback":     turn.Callback,
 	}
 	if access.session != "" {
 		store, ok := s.store.(*PostgresStore)
@@ -171,7 +184,7 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if string(checkpoint) != "{}" {
-			if !validOMACheckpoint(checkpoint) {
+			if !validDSHCheckpoint(checkpoint) {
 				writeProblem(w, 409, "This checkpoint requires the previous runtime; start a new session")
 				return
 			}
@@ -179,29 +192,68 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 		input["session_id"] = access.session
 		input["checkpoint"] = checkpoint
 	}
-	raw, _ := json.Marshal(input)
-	req, err := http.NewRequestWithContext(ctx, "POST", s.sandbox.URL+"/v1/turn", bytes.NewReader(raw))
+	store, ok := s.store.(*PostgresStore)
+	if !ok {
+		writeProblem(w, 503, "Brain turns require PostgreSQL")
+		return
+	}
+	delete(input, "token")
+	turnID := access.lease.JobID
+	clearInput, _ := json.Marshal(input)
+	sealedInput, sealErr := encryptAPIToken(string(clearInput), "turn:"+turnID+":"+access.owner, s.auth.APITokenEncryptionKey)
+	if sealErr != nil {
+		writeProblem(w, 503, "Turn encryption unavailable")
+		return
+	}
+	raw, _ := json.Marshal(sealedInput)
+	_, err = store.db.ExecContext(ctx, `INSERT INTO brain_turns(turn_id,owner_id,session_id,job_id,job_fence,input)
+		VALUES($1,$2,$3,$1,$4,$5)
+		ON CONFLICT(turn_id) DO UPDATE SET job_fence=$4,input=$5,state='queued',
+			worker_id='',lease_until=NULL,fence=brain_turns.fence+1,result=NULL
+		WHERE brain_turns.job_fence<>$4 AND NOT brain_turns.unsafe_started`,
+		turnID, access.owner, access.session, access.lease.Fence, raw)
 	if err != nil {
-		writeProblem(w, 503, "sandbox unavailable")
+		writeProblem(w, 409, "Session turn unavailable")
 		return
 	}
-	req.Header.Set("Authorization", "Bearer "+s.sandbox.Token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := sandboxHTTP.Do(req)
-	if err != nil {
-		writeProblem(w, 502, "sandbox operation failed")
-		return
+	s.workflowAccess.Store("turn:"+turnID, &sandboxTurnAccess{workflowAccess: access, ctx: ctx, callback: turn.Callback, profile: turn.Profile})
+	defer s.workflowAccess.Delete("turn:" + turnID)
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	var body []byte
+	for {
+		var state string
+		err = store.db.QueryRowContext(ctx, `SELECT state,result FROM brain_turns WHERE turn_id=$1 AND job_fence=$2`,
+			turnID, access.lease.Fence).Scan(&state, &body)
+		if err != nil || state == "failed" {
+			writeProblem(w, 502, "Brain execution failed")
+			return
+		}
+		if state == "completed" {
+			var sealed string
+			if json.Unmarshal(body, &sealed) != nil {
+				writeProblem(w, 503, "Turn result unreadable")
+				return
+			}
+			clear, decryptErr := decryptAPIToken(sealed, "brain:"+turnID+":"+access.owner, s.auth.APITokenEncryptionKey)
+			if decryptErr != nil {
+				writeProblem(w, 503, "Turn result unreadable")
+				return
+			}
+			body = []byte(clear)
+			break
+		}
+		select {
+		case <-ctx.Done():
+			writeProblem(w, 504, "Brain execution deadline reached")
+			return
+		case <-ticker.C:
+		}
 	}
-	defer resp.Body.Close()
-	const limit = 2 * 1024 * 1024
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || len(body) > limit || resp.StatusCode != 200 || !json.Valid(body) {
-		writeProblem(w, 502, "sandbox execution did not complete")
-		return
-	}
+
 	if access.session != "" {
 		var reply map[string]json.RawMessage
-		if json.Unmarshal(body, &reply) != nil || !validOMACheckpoint(reply["checkpoint"]) {
+		if json.Unmarshal(body, &reply) != nil || !validDSHCheckpoint(reply["checkpoint"]) {
 			writeProblem(w, 502, "Session checkpoint unavailable")
 			return
 		}
@@ -236,13 +288,27 @@ func (s *HTTPServer) sandboxAccess(r *http.Request) (*sandboxTurnAccess, bool) {
 	token := bearerCapability(r)
 	value, _ := s.workflowAccess.Load(sessionTokenHash(token))
 	access, ok := value.(*sandboxTurnAccess)
-	return access, token != "" && ok && access.ctx.Err() == nil && s.liveWorkflow(r.Context(), access.workflowAccess)
+	if !ok && token != "" {
+		if store, valid := s.store.(*PostgresStore); valid {
+			access, ok = s.restoreBrainAccess(r.Context(), store, sessionTokenHash(token))
+		}
+	}
+	if token == "" || !ok || access.ctx.Err() != nil || !s.liveWorkflow(r.Context(), access.workflowAccess) {
+		return nil, false
+	}
+	if access.brain != nil {
+		store, valid := s.store.(*PostgresStore)
+		if !valid || !store.liveBrainLease(r.Context(), *access.brain) {
+			return nil, false
+		}
+	}
+	return access, true
 }
 
-func validOMACheckpoint(raw json.RawMessage) bool {
+func validDSHCheckpoint(raw json.RawMessage) bool {
 	var checkpoint struct{ Format, Path, Data string }
 	return json.Unmarshal(raw, &checkpoint) == nil &&
-		checkpoint.Format == "oma-dsh-jsonl.v1" && checkpoint.Path != "" && checkpoint.Data != ""
+		(checkpoint.Format == "dsh-jsonl.v1" || checkpoint.Format == "oma-dsh-jsonl.v1") && checkpoint.Path != "" && checkpoint.Data != ""
 }
 
 func (s *HTTPServer) workflowTool(w http.ResponseWriter, r *http.Request) {
@@ -271,8 +337,7 @@ func (s *HTTPServer) workflowTool(w http.ResponseWriter, r *http.Request) {
 }
 
 func workflowAllows(kind, tool string) bool {
-	return kind == "analyze" && (tool == "list_traces" || tool == "get_trace") ||
-		kind == "improve" && tool == "evaluate_candidate"
+	return kind == "analyze" && (tool == "list_traces" || tool == "get_trace")
 }
 
 func (s *HTTPServer) workflowModel(w http.ResponseWriter, r *http.Request) {
@@ -308,7 +373,7 @@ func (s *HTTPServer) workflowModel(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 400, "invalid model request")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
 	stop := context.AfterFunc(access.ctx, cancel)
 	defer stop()
@@ -350,7 +415,7 @@ func (w flushWriter) Write(p []byte) (int, error) {
 
 func (h *ControlHandler) ModelGateway() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" || (r.URL.Path != "/internal/harness/model/responses" && r.URL.Path != "/internal/harness/tool") {
+		if r.Method != "POST" || (r.URL.Path != "/internal/harness/model/responses" && r.URL.Path != "/internal/harness/tool" && r.URL.Path != "/internal/brain/tool-intent") {
 			http.NotFound(w, r)
 			return
 		}

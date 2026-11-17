@@ -50,3 +50,6 @@ output/
 # Guard against literal unexpanded environment-variable paths.
 $[{]HOME*
 $[{]VAR*
+
+# Local reference checkout, excluded from the licensed runtime.
+/engine/oma-brain/upstream/

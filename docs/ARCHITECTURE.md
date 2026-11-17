@@ -1,9 +1,53 @@
-# OpenFlywheel architecture
+# Agent Engineering Flywheel MVP
 
-Production Agent OTLP flows through authenticated Go ingress into the Collector, Kafka and ClickHouse. React queries the Go API for traces, investigations, datasets, experiments and approved versions.
+Go and PostgreSQL own the persistent workflow. A Trace is investigated, its
+confirmed Harbor cases become a dataset, the DSH improvement Agent proposes a
+Prompt or Skill candidate, and Harbor independently evaluates baseline and
+candidate. The completed experiment exposes immutable candidate artifacts for
+review and export. An adopted version can be associated with later traces from
+the same Agent.
 
-PostgreSQL stores each optimization job and its lease, artifacts, reviews and delivery records. The Python Engine runs the deterministic workflow, retaining receipts and handling cancellation. A Harness Worker process runs each turn through the imported OMA Brain kernel and SessionRuntime using the shared workflow definition. The session mounts OMA's Skill provider and operator-installed Cordis plugins. OpenFlywheel supplies scoped trace and evaluation tools through its private capability gateway. When enabled, the shell tool provisions a turn-local OpenSandbox on its first call and reuses it for the rest of that turn. Native DSH JSONL session logs are encrypted in PostgreSQL and restored into the next Harness Worker process when the session resumes. Each successful job advances its session in the same transaction that records completion. The optimizer never receives the validator's configuration.
+## Execution ownership
 
-Harbor uses fresh Docker trial environments to execute pinned candidate and baseline configurations on the same tasks. DSH registers the SystemPrompt plugin through Cordis and applies the frozen persona configuration. The trusted Harbor verifier runs after the target and grades the collected artifact. Operators export an approved configuration and can restore its stored baseline.
+Workflow jobs retain their existing Go claim, lease and fencing. A workflow step
+creates a durable `brain_turns` record and waits for its result. The resident Bun
+Brain Worker claims these execution records according to its free capacity.
+Only the Brain lease owns the Agent execution. Workflow jobs and Brain turns
+represent different state machines and never compete for the same queue item.
 
-See [the specification](../SPEC.md) and [deployment instructions](../deploy/catena-mvp1/README.md).
+Each turn binds its tenant, Session, parent job fence and Brain fence. Model and
+trace-tool requests require the current parent and Brain leases. A stale worker
+cannot renew or submit a result. Brain model access never renews a workflow lease.
+
+The Brain embeds the published MIT-licensed DSH Agent Loop, native Session
+persistence and Skill plugins. It maintains an independent Cordis Context and
+JSONL directory for each active Session. Successful native logs and results are
+encrypted in PostgreSQL. Resumption restores the previously committed Context.
+SIGTERM stops admission and drains active Sessions. SIGKILL leaves ownership to
+expire, after which another Brain Worker can claim the turn.
+
+Potentially dispatched shell operations are recorded before execution. A crash
+after that intent requires operator review. Automatic takeover is limited to
+turns without such side effects. Intermediate model inference can be repeated
+after a crash. Successfully committed Context is retained.
+
+## Component boundaries
+
+- Go API and PostgreSQL own workflows, ownership, identity, review and delivery.
+  PostgreSQL notifications wake reconciliation. Durable-state scans recover
+  missed notifications.
+- Resident TypeScript/Bun Brain Workers own DSH inference and tool orchestration.
+  Shared JSON Agent definitions select instructions, Skills and allowed tools.
+  Provider connections are tenant-scoped.
+- OpenSandbox is provisioned lazily by the official JavaScript SDK when an
+  enabled shell tool executes. It is turn-local, denies network egress and is
+  destroyed after execution. It holds no model credentials or durable Session.
+- Python retains Harbor evaluation, evidence validation and private receipts.
+  It runs no Brain process and manages no sandbox.
+- Collector, Kafka and ClickHouse retain the existing OTLP ingestion/query path.
+- Harbor uses fresh Docker environments for each baseline/candidate comparison.
+  The target DSH composition supports its SystemPrompt and bundled Skill files.
+
+Superduck OMA at `2656206f` informed the Worker/Session/Claim boundaries. Its
+checkout has no top-level source license. The production runtime imports
+published licensed DSH packages directly and imports no OMA source modules.

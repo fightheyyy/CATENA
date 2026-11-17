@@ -11,7 +11,8 @@ from harbor.agents.capabilities import AgentCapabilities
 from harbor.models.trajectories.trajectory import Trajectory
 
 from ..contracts import DSH_PROMPT, validate_files
-from .harbor_agent import CREDENTIALS
+
+CREDENTIALS: dict[str, dict[str, str]] = {}
 
 
 class DSHAgent(BaseAgent):
@@ -20,7 +21,10 @@ class DSHAgent(BaseAgent):
     def __init__(self, *args, credential_ref, harness_files, **kwargs):
         super().__init__(*args, **kwargs)
         self.credentials = CREDENTIALS[credential_ref]
-        self.config = validate_files(harness_files)[DSH_PROMPT]
+        files = validate_files(harness_files)
+        self.config = json.dumps({**json.loads(files[DSH_PROMPT]), "skills": {
+            path.split("/")[-2]: content for path, content in files.items() if path != DSH_PROMPT
+        }})
 
     @staticmethod
     def name():

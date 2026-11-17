@@ -23,3 +23,10 @@ Copyright 2026 Converge AI. Distributed under the Apache License, Version 2.0.
 
 The OpenFlywheel DSH evaluator uses packages from DeepSeek Harness.
 Copyright 2026 DeepSeek. The package license files are retained in the DSH bundle.
+
+The resident Brain uses published DeepSeek Harness packages under the MIT License.
+Copyright 2026 DeepSeek. Package licenses are retained in node_modules in the
+Brain image. The Superduck OMA repository at 2656206f is an architectural
+reference. No OMA source modules are included in or imported by the Brain.
+The optional tool sandbox uses the official OpenSandbox JavaScript SDK,
+@alibaba-group/opensandbox, under Apache-2.0.

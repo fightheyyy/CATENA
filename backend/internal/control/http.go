@@ -80,8 +80,16 @@ func NewHTTPHandler(store Store, config HTTPConfig) (*ControlHandler, error) {
 			return nil, err
 		}
 		server.jobs = pool
+		pool.pool.launch(server.workflowEvents)
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/flywheels", server.createFlywheel)
+	mux.HandleFunc("GET /v1/flywheels/{id}", server.getFlywheel)
+	mux.HandleFunc("POST /v1/flywheels/{id}/traces", server.linkFlywheelTrace)
+	mux.HandleFunc("POST /internal/brain/tool-intent", server.beginBrainTool)
+	mux.HandleFunc("POST /internal/brain/claim", server.claimBrainTurn)
+	mux.HandleFunc("POST /internal/brain/heartbeat", server.heartbeatBrainTurn)
+	mux.HandleFunc("POST /internal/brain/complete", server.completeBrainTurn)
 	mux.HandleFunc("POST /internal/harness/model/responses", server.workflowModel)
 	mux.HandleFunc("POST /internal/harness/turn", server.startWorkflowTurn)
 	mux.HandleFunc("POST /internal/harness/tool", server.workflowTool)
