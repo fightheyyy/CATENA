@@ -55,7 +55,7 @@ class WorkflowHarness:
     def __init__(self, model):
         self.model = model
         self.identity = execution.get()
-        self.base = os.environ.get("CATENA_CONTROL_URL", "").rstrip("/")
+        self.base = os.environ.get("OPENFLYWHEEL_CONTROL_URL", "").rstrip("/")
 
     def preflight(self):
         base = urlsplit(self.base)
@@ -73,21 +73,23 @@ class WorkflowHarness:
     def run(self, prompt, timeout, tool, output, cancelled, mode="improve"):
         self.preflight()
         owner, job, token = self.identity
-        callback = uuid.uuid4().hex
+        callback = uuid.uuid4().hex if tool is not None else ""
         key = owner, job, callback
-        registration = ToolCallback(mode, tool, cancelled)
-        with registry_lock:
-            callbacks[key] = registration
+        registration = None
+        if tool is not None:
+            registration = ToolCallback(mode, tool, cancelled)
+            with registry_lock:
+                callbacks[key] = registration
         seconds = min(1800, max(1, math.ceil(timeout)))
         try:
             result = private_post(
                 self.base + "/internal/harness/turn",
                 token,
-                {"prompt": prompt, "timeout_seconds": seconds, "callback": callback},
+                {"prompt": prompt, "timeout_seconds": seconds, "callback": callback, "profile": mode},
                 seconds + 120,
                 256 * 1024,
             )
-            if registration.is_set() or not isinstance(result, dict) or set(result) != {"value", "input_tokens", "output_tokens"}:
+            if (cancelled is not None and cancelled.is_set()) or not isinstance(result, dict) or set(result) != {"value", "input_tokens", "output_tokens"}:
                 raise OptimizationError("invalid or cancelled Harness result")
             if any(type(result[k]) is not int or result[k] < 0 for k in ("input_tokens", "output_tokens")):
                 raise OptimizationError("invalid Harness usage")
@@ -96,9 +98,10 @@ class WorkflowHarness:
                 json.dump(result, report, ensure_ascii=False)
             return result
         finally:
-            registration.closed.set()
-            with registry_lock:
-                callbacks.pop(key, None)
-            # An already admitted Harbor callback owns cleanup of its environment.
-            with registration.lock:
-                pass
+            if registration is not None:
+                registration.closed.set()
+                with registry_lock:
+                    callbacks.pop(key, None)
+                # An already admitted Harbor callback owns cleanup of its environment.
+                with registration.lock:
+                    pass

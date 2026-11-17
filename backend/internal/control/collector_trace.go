@@ -109,7 +109,7 @@ func (s *CollectorTraceSink) InsertSpans(ctx context.Context, owner string, span
 }
 
 // Standard OTLP on the wire, standard official Exporter columns in storage.
-// A versioned metadata attribute preserves Catena's typed evidence contract:
+// A versioned metadata attribute preserves OpenFlywheel's typed evidence contract:
 // the official Exporter otherwise stringifies attribute values and omits flags,
 // schema URLs and dropped counts. It is overwritten here, never client-owned.
 func collectorTraceRequest(owner string, spans []TraceSpan) (*collectortracev1.ExportTraceServiceRequest, error) {

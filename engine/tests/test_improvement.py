@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from catena_engine.contracts import SCHEMA, Budget, Candidate, Context, OptimizationError, Trial
+from catena_engine.contracts import DSH_PROMPT, SCHEMA, Budget, Candidate, Context, OptimizationError, Trial
 from catena_engine.improvement import Experiment, candidate, parse
 
 ATIF = json.dumps(
@@ -85,6 +85,27 @@ def payload():
             "api_key": "DO_NOT_PERSIST",
         },
     }
+
+
+def test_dsh_proposal_uses_one_candidate_for_probe_and_comparison(tmp_path):
+    baseline = Candidate({DSH_PROMPT: '{"personaPrefix":"Return the input."}'})
+    ctx = replace(context(), baseline=baseline)
+    evaluator = Evaluator()
+
+    class DSHRuntime:
+        def run(self, prompt, timeout, tool, output, cancelled, *, mode):
+            assert tool is None
+            assert mode == "dsh-optimize"
+            return {"value": {"text": "Format error", "personaPrefix": "Return the raw value."},
+                    "input_tokens": 10, "output_tokens": 2}
+
+    result = Experiment(ctx, DSHRuntime(), evaluator, Budget(trials=6), 4, tmp_path).run(["heldout"])
+    candidate_id = result["candidates"][0]["id"]
+    assert evaluator.seen == [
+        ("training", baseline.id), ("training", candidate_id),
+        ("training", baseline.id), ("training", candidate_id),
+        ("heldout", baseline.id), ("heldout", candidate_id),
+    ]
 
 
 def test_workflow_freezes_candidate_then_compares_and_keeps_grades_out(tmp_path):
@@ -231,8 +252,8 @@ def test_private_api_runs_new_workflow_and_persists_only_safe_report(monkeypatch
     manifest.write_text(
         json.dumps({"training": {"path": str(task), "sha256": task_digest(task), "confirmed_by": "protocol-fixture"}})
     )
-    monkeypatch.setenv("CATENA_CASES_MANIFEST", str(manifest))
-    monkeypatch.setenv("CATENA_RUNS_ROOT", str(tmp_path / "runs"))
+    monkeypatch.setenv("OPENFLYWHEEL_CASES_MANIFEST", str(manifest))
+    monkeypatch.setenv("OPENFLYWHEEL_RUNS_ROOT", str(tmp_path / "runs"))
     server = create_server("127.0.0.1:0", token="private", receipt_root=tmp_path / "receipts")
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:

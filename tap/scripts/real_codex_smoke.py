@@ -1,4 +1,4 @@
-"""Run one real Codex CLI turn through the committed Catena Stop hook."""
+"""Run one real Codex CLI turn through the committed OpenFlywheel Stop hook."""
 
 from __future__ import annotations
 
@@ -60,8 +60,8 @@ def main() -> int:
             environment = {
                 **os.environ,
                 "CODEX_HOME": str(codex_home),
-                "CATENA_API_KEY": "catena_agent_real_smoke",
-                "CATENA_OTLP_ENDPOINT": (f"http://127.0.0.1:{server.server_port}/v1/otlp/v1/traces"),
+                "OPENFLYWHEEL_API_KEY": "catena_agent_real_smoke",
+                "OPENFLYWHEEL_OTLP_ENDPOINT": (f"http://127.0.0.1:{server.server_port}/v1/otlp/v1/traces"),
             }
             run([codex, "plugin", "marketplace", "add", str(marketplace)], environment)
             run([codex, "plugin", "add", "tracing@catena-runtime"], environment)
@@ -77,8 +77,8 @@ def main() -> int:
                     str(repository),
                     "exec",
                     "--skip-git-repo-check",
-                    "Use the shell tool to run `printf CATENA_CODEX_E2E` exactly once, "
-                    "then answer only CATENA_CODEX_E2E_OK.",
+                    "Use the shell tool to run `printf OPENFLYWHEEL_CODEX_E2E` exactly once, "
+                    "then answer only OPENFLYWHEEL_CODEX_E2E_OK.",
                 ],
                 environment,
             )

@@ -1,6 +1,6 @@
 # Third-party Runtime parser sources
 
-Catena's Coding Agent capture module derives its Runtime-specific parsing and
+OpenFlywheel's Coding Agent capture module derives its Runtime-specific parsing and
 turn-assembly code from the following MIT-licensed Langfuse repositories. The
 Langfuse backend clients, SDK emitters, credential handling and hosted API are
 not included or used.
@@ -13,4 +13,4 @@ not included or used.
 The corresponding license grants are preserved in
 `third_party/langfuse-codex/LICENSE` and
 `third_party/langfuse-claude/LICENSE`. Each adjacent `SOURCE.md` records the
-files reused and Catena-specific modifications.
+files reused and OpenFlywheel-specific modifications.

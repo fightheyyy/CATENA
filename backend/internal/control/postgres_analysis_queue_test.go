@@ -22,9 +22,9 @@ import (
 
 func isolatedQueuePostgres(t *testing.T) (*PostgresStore, string) {
 	t.Helper()
-	dsn := os.Getenv("BARENA_TEST_DATABASE_URL")
+	dsn := os.Getenv("OPENFLYWHEEL_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("BARENA_TEST_DATABASE_URL is not configured")
+		t.Skip("OPENFLYWHEEL_TEST_DATABASE_URL is not configured")
 	}
 	u, err := url.Parse(dsn)
 	if err != nil || u.Scheme == "" {
@@ -75,8 +75,7 @@ func TestPostgresAnalysisQueueUpgradesLegacyRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Reconstruct the pre-lease table shape while preserving real job rows.
-	_, err := s.db.ExecContext(ctx, `DROP VIEW active_harness_sessions;
-ALTER TABLE spiral_evolution_jobs
+	_, err := s.db.ExecContext(ctx, `ALTER TABLE spiral_evolution_jobs
  DROP COLUMN worker_id, DROP COLUMN fencing_token, DROP COLUMN lease_until,
  DROP COLUMN attempt, DROP COLUMN next_attempt_at, DROP COLUMN cancel_requested;
 ALTER TABLE spiral_evolution_jobs DROP CONSTRAINT spiral_evolution_jobs_state_check;
@@ -112,11 +111,11 @@ ALTER TABLE spiral_evolution_jobs ADD CONSTRAINT spiral_evolution_jobs_state_che
 // This helper is a distinct OS process: killing it bypasses all Go defers,
 // unlike context cancellation or a panic recovered in the same process.
 func TestAnalysisQueueCrashProcessHelper(t *testing.T) {
-	mode := os.Getenv("CATENA_QUEUE_CHILD_MODE")
+	mode := os.Getenv("OPENFLYWHEEL_QUEUE_CHILD_MODE")
 	if mode == "" {
 		return
 	}
-	s, err := OpenPostgres(context.Background(), os.Getenv("CATENA_QUEUE_CHILD_DSN"))
+	s, err := OpenPostgres(context.Background(), os.Getenv("OPENFLYWHEEL_QUEUE_CHILD_DSN"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +131,7 @@ func TestAnalysisQueueCrashProcessHelper(t *testing.T) {
 		}
 	}
 	if mode == "external_completed" {
-		if err = os.WriteFile(os.Getenv("CATENA_QUEUE_CHILD_MARKER"), []byte("1"), 0600); err != nil {
+		if err = os.WriteFile(os.Getenv("OPENFLYWHEEL_QUEUE_CHILD_MARKER"), []byte("1"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -153,7 +152,7 @@ func TestPostgresAnalysisRecoversKilledProcess(t *testing.T) {
 			defer cancel()
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestAnalysisQueueCrashProcessHelper$", "-test.count=1")
 			marker := filepath.Join(t.TempDir(), "external-call-count")
-			cmd.Env = append(os.Environ(), "CATENA_QUEUE_CHILD_MODE="+mode, "CATENA_QUEUE_CHILD_DSN="+dsn, "CATENA_QUEUE_CHILD_MARKER="+marker)
+			cmd.Env = append(os.Environ(), "OPENFLYWHEEL_QUEUE_CHILD_MODE="+mode, "OPENFLYWHEEL_QUEUE_CHILD_DSN="+dsn, "OPENFLYWHEEL_QUEUE_CHILD_MARKER="+marker)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			stdout, err := cmd.StdoutPipe()

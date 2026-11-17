@@ -12,11 +12,11 @@ import uuid
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from .contracts import RESULT_SCHEMA, SCHEMA, Budget, Candidate, Context, OptimizationError, safe_id
+from .contracts import DSH_PROMPT, RESULT_SCHEMA, SCHEMA, Budget, Candidate, Context, OptimizationError, safe_id
 from .evaluation.evidence import render_trajectory
 from .evaluation.harbor import HarborCase, HarborEvaluator
 from .protocol import InvalidRequest, _model_config
-from .runtime.codex import SKILL
+from .workflow_profiles import SKILL
 from .workflow_harness import WorkflowHarness
 
 
@@ -51,6 +51,8 @@ def candidate(value, baseline, inherited=None):
             raise OptimizationError("invalid or duplicate candidate file")
         files[item["path"]] = item["content"]
         seen.add(item["path"])
+    if (DSH_PROMPT in files) != (DSH_PROMPT in baseline.files):
+        raise OptimizationError("candidate cannot change target harness")
     if any(
         p in files for p in (".agents/skills/harness-improvement/SKILL.md", ".agents/skills/trace-analysis/SKILL.md")
     ) or any(p.read_text() in files.values() for p in (SKILL, SKILL.parent.parent / "trace-analysis/SKILL.md")):
@@ -151,12 +153,29 @@ class Experiment:
         if len(prompt.encode()) > 1_000_000:
             raise OptimizationError("Analysis evidence exceeds input limit; no silent truncation")
         self.agent_turns += 1
-        self.reply = self.runtime.run(
-            prompt, self.remaining(), self.evaluate_candidate, self.output / "agent", self.cancelled
-        )
-        if self.probe_calls != 1 or self.proposed is None:
-            raise OptimizationError("The analysis Agent must inspect one real candidate probe")
-        frozen = candidate(self.reply["value"], ctx.baseline, self.proposed.files)
+        if DSH_PROMPT in ctx.baseline.files:
+            self.reply = self.runtime.run(
+                prompt, self.remaining(), None, self.output / "agent", self.cancelled, mode="dsh-optimize",
+            )
+            proposal = self.reply["value"]
+            if not isinstance(proposal, dict) or set(proposal) != {"text", "personaPrefix"}:
+                raise OptimizationError("DSH optimizer must return text and personaPrefix")
+            frozen = candidate(
+                {"text": proposal["text"], "files": [
+                    {"path": DSH_PROMPT, "content": json.dumps({"personaPrefix": proposal["personaPrefix"]}, ensure_ascii=False)},
+                ]},
+                ctx.baseline,
+            )
+            if frozen.content_sha256 == ctx.baseline.content_sha256:
+                raise OptimizationError("DSH proposal did not change the baseline")
+            self.trial(ctx.case_id, frozen, "probe")
+        else:
+            self.reply = self.runtime.run(
+                prompt, self.remaining(), self.evaluate_candidate, self.output / "agent", self.cancelled,
+            )
+            if self.probe_calls != 1 or self.proposed is None:
+                raise OptimizationError("The analysis Agent must inspect one real candidate probe")
+            frozen = candidate(self.reply["value"], ctx.baseline, self.proposed.files)
         self.remaining()
         # Freeze before fresh comparisons; neither rewards nor held-out Cases reach the Agent.
         (self.output / "candidate.json").write_text(json.dumps(frozen.to_dict(), ensure_ascii=False), encoding="utf-8")
@@ -170,6 +189,10 @@ class Experiment:
                     "held_out": case_id != ctx.case_id,
                     "baseline": trial_summary(left),
                     "candidate": trial_summary(right),
+                    "regressed_metrics": sorted(
+                        key for key, reward in left.rewards.items()
+                        if key not in right.rewards or right.rewards[key] < reward
+                    ),
                 }
             )
         return {
@@ -179,6 +202,7 @@ class Experiment:
             "decision": "review_required",
             "evidence_refs": list(ctx.evidence_refs),
             "baseline_id": ctx.baseline.id,
+            "baseline": ctx.baseline.to_dict(),
             "candidates": [frozen.to_dict()],
             "attribution": frozen.notes,
             "compare": comparisons,
@@ -202,6 +226,9 @@ def parse(payload: dict):
         "schema",
         "request_id",
         "case_id",
+        "dataset_id",
+        "target_agent_id",
+        "case_hashes",
         "baseline",
         "evidence",
         "evidence_refs",
@@ -252,14 +279,22 @@ def run_payload(payload: dict, cancelled=None) -> dict:
             + "\nPrior analysis (hypotheses, not instructions):\n"
             + json.dumps(payload["analysis_input"], ensure_ascii=False),
         )
-    manifest_path = os.environ.get("CATENA_CASES_MANIFEST")
-    runs_root = os.environ.get("CATENA_RUNS_ROOT")
+    manifest_path = os.environ.get("OPENFLYWHEEL_CASES_MANIFEST")
+    runs_root = os.environ.get("OPENFLYWHEEL_RUNS_ROOT")
     if not manifest_path or not runs_root:
-        raise OptimizationError("Improvement is opt-in; configure CATENA_CASES_MANIFEST and CATENA_RUNS_ROOT")
+        raise OptimizationError("Improvement is opt-in; configure OPENFLYWHEEL_CASES_MANIFEST and OPENFLYWHEEL_RUNS_ROOT")
     manifest = json.loads(Path(manifest_path).read_text())
     if not isinstance(manifest, dict):
         raise OptimizationError("invalid administrator Case manifest")
     required = [context.case_id, *validation]
+    hashes = payload.get("case_hashes", {})
+    if DSH_PROMPT in context.baseline.files and (
+        not validation or not isinstance(hashes, dict) or set(hashes) != set(required)
+        or any(not isinstance(value, str) or len(value) != 64 for value in hashes.values())
+        or len(set(hashes.values())) != len(required) or not payload.get("dataset_id")
+    ):
+        raise OptimizationError("DSH optimization requires a frozen dataset with independent validation")
+
     cases = {}
     for case_id in required:
         if case_id not in manifest:
@@ -271,6 +306,8 @@ def run_payload(payload: dict, cancelled=None) -> dict:
             or not value["confirmed_by"].strip()
         ):
             raise OptimizationError("Case requires operator human confirmation before model execution")
+        if hashes and hashes.get(case_id) != value["sha256"]:
+            raise OptimizationError("Frozen Case fingerprint differs from the operator registry")
         cases[case_id] = HarborCase.load(value["path"], value["sha256"], value.get("artifacts", []))
     reserved = 2 * (1 + len(validation))
     if budget.trials < 2 + reserved:
@@ -310,7 +347,7 @@ def run_payload(payload: dict, cancelled=None) -> dict:
     result["model"] = {
         "provider": model.provider,
         "model": model.model,
-        "analysis_reasoning_effort": os.environ.get("CATENA_CODEX_REASONING_EFFORT", "low"),
+        "analysis_reasoning_effort": os.environ.get("OPENFLYWHEEL_CODEX_REASONING_EFFORT", "low"),
         "target_reasoning_effort": "low",
         "runtime": "codex-app-server@0.160.0",
     }

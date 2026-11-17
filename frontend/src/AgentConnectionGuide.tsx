@@ -86,7 +86,7 @@ export function AgentConnectionGuide({ agent, credential, locale, onRefresh, onO
     </select></label><button className="secondary-button" type="button" disabled={copying} onClick={() => void copyConfig()}>{copying ? t.copying : copied ? t.copied : t.copy}</button></div>
     <pre className="connection-config-preview"><code>{preview}</code></pre>
     {error ? <p className="inline-note error" role="alert">{error}</p> : null}
-    <p>{t.run}</p><p>{t.capture} <a href="https://github.com/fightheyyy/CATENA/tree/main/tap#readme" target="_blank" rel="noreferrer">{t.docs}</a></p>
+    <p>{t.run}</p><p>{t.capture} <a href="https://github.com/fightheyyy/OpenFlywheel/tree/main/tap#readme" target="_blank" rel="noreferrer">{t.docs}</a></p>
     <div className={`connection-check ${state}`} role="status"><strong>{t[state]}</strong>
       {state === "connected" ? <button className="primary-button compact" type="button" onClick={() => onOpen(agent.agent_id)}>{t.open}</button>
         : state === "failed" || state === "timeout" ? <button className="secondary-button" type="button" onClick={() => setRetry((value) => value + 1)}>{t.retry}</button> : null}

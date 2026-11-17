@@ -1,3 +1,4 @@
+import type { DatasetVersion } from "./types";
 import type {
   ApiToken,
   AgentTraceWindow,
@@ -58,11 +59,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  managedRead: <T>(path: string) => request<T>(path),
-  managedWrite: <T>(path: string, body?: unknown, key?: string, method = "POST") => request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: key ? { "Idempotency-Key": key } : undefined }),
   reviewAnalysisJob: async (jobID: string, artifactID: string, decision: "adopt" | "reject", reason: string) => normalizeAnalysisJob(
     await request<unknown>(`/v1/analysis-jobs/${encodeURIComponent(jobID)}/reviews`, { method: "POST", body: JSON.stringify({ artifact_id: artifactID, decision, reason }) }),
   ),
+ datasets: () => request<{ datasets: DatasetVersion[] }>("/v1/datasets"),
+ freezeDataset: (input: Record<string, FormDataEntryValue>) => request<DatasetVersion>("/v1/datasets", { method: "POST", body: JSON.stringify(input) }),
+ deliverVersion: (jobID: string, artifactID: string, version: "candidate" | "baseline") =>
+   request<{ artifact: { id: string; files: Record<string, string> }; delivery: unknown }>(`/v1/analysis-jobs/${encodeURIComponent(jobID)}/deliveries`, {
+     method: "POST", body: JSON.stringify({ artifact_id: artifactID, version }),
+   }),
  evaluationCases: () => request<{cases:{id:string}[]}>("/v1/evaluation-cases"),
   session: () => request<Session>("/v1/auth/session"),
   logout: () => request<void>("/v1/auth/logout", { method: "POST" }),
@@ -128,6 +133,14 @@ export const api = {
   cancelAnalysisJob: async (jobID: string) => normalizeAnalysisJob(
     await request<unknown>(`/v1/analysis-jobs/${encodeURIComponent(jobID)}/cancel`, { method: "POST" }),
   ),
+  continueAnalysisJob: async (job: AnalysisJob, objective: string, idempotencyKey: string) => normalizeAnalysisJob(
+    await request<unknown>("/v1/analysis-jobs", { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({ pipeline: job.pipeline, previous_job_id: job.job_id, objective }) }),
+  ),
+  startTraceAnalysis: async (traceID: string, idempotencyKey: string) => normalizeAnalysisJob(
+    await request<unknown>("/v1/analysis-jobs", { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({ pipeline: "analyze", trace_id: traceID }) }),
+  ),
   startAgentAnalysisJob: async (
     agentID: string,
     input: { window_start: string; window_end: string; objective?: string; pipeline?: "analyze" | "improve"; options?: Record<string, unknown>; output_language: "zh-CN" | "en" },
@@ -139,9 +152,9 @@ export const api = {
       body: JSON.stringify({ pipeline: input.pipeline ?? "analyze", agent_id: agentID, window_start: input.window_start, window_end: input.window_end, objective: input.objective, options: input.options }),
     }),
   ),
-  startImprovementJob: async (analysisJobID: string, caseID: string, baseline: string, idempotencyKey: string) => normalizeAnalysisJob(
+  startImprovementJob: async (analysisJobID: string, datasetID: string, baseline: string, idempotencyKey: string) => normalizeAnalysisJob(
     await request<unknown>("/v1/analysis-jobs", {method:"POST",headers:{"Idempotency-Key":idempotencyKey},
-      body:JSON.stringify({pipeline:"improve",analysis_job_id:analysisJobID,options:{case_id:caseID,baseline:{"AGENTS.md":baseline}}})}),
+      body:JSON.stringify({pipeline:"improve",analysis_job_id:analysisJobID,options:{dataset_id:datasetID,baseline:{"dsh-system-prompt.json":JSON.stringify({personaPrefix:baseline})}}})}),
   ),
   apiTokens: () => request<{ api_tokens: ApiToken[] }>("/v1/me/api-tokens"),
   createApiToken: (name: string) =>

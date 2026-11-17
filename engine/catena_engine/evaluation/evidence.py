@@ -22,7 +22,7 @@ def read_trajectory(path: Path) -> tuple[str, str, int]:
         or trajectory.subagent_trajectories
         or any(r.subagent_trajectory_ref for s in trajectory.steps if s.observation for r in s.observation.results)
     ):
-        raise OptimizationError("CATENA requires a single complete Harbor trajectory")
+        raise OptimizationError("OpenFlywheel requires a single complete Harbor trajectory")
     answer = next((text(s.message) for s in reversed(trajectory.steps) if s.source == "agent" and not s.tool_calls), "")
     return trajectory.model_dump_json(), answer, sum(len(s.tool_calls or []) for s in trajectory.steps)
 

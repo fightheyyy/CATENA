@@ -72,7 +72,7 @@ send({{"method":"turn/completed","params":{{"turn":{{"id":"turn-one","status":"c
 time.sleep(60)
 """)
         executable.chmod(0o700)
-        monkeypatch.setenv("CATENA_CODEX_BIN", str(executable))
+        monkeypatch.setenv("OPENFLYWHEEL_CODEX_BIN", str(executable))
         return snapshot
 
     return install

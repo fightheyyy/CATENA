@@ -62,7 +62,7 @@ services:
     depends_on:
       clickhouse: {condition: service_healthy}
     environment:
-      CLICKHOUSE_PASSWORD: ${CATENA_CLICKHOUSE_PASSWORD:-catena}
+      CLICKHOUSE_PASSWORD: ${OPENFLYWHEEL_CLICKHOUSE_PASSWORD:-catena}
     volumes:
       - ./telemetry/migrations:/migrations:ro
       - ./telemetry/migrate.sh:/migrate.sh:ro
@@ -80,7 +80,7 @@ services:
     image: otel/opentelemetry-collector-contrib:0.137.0
     command: [--config=/etc/otelcol/config.yaml]
     environment:
-      CATENA_CLICKHOUSE_PASSWORD: ${CATENA_CLICKHOUSE_PASSWORD:-catena}
+      OPENFLYWHEEL_CLICKHOUSE_PASSWORD: ${OPENFLYWHEEL_CLICKHOUSE_PASSWORD:-catena}
     volumes: [./telemetry/consumer.yaml:/etc/otelcol/config.yaml:ro]
     depends_on:
       kafka-init: {condition: service_completed_successfully}

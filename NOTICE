@@ -1,10 +1,10 @@
-Catena
+OpenFlywheel
 Copyright 2026 fightheyyy
 
 The product is distributed under the Apache License, Version 2.0. See
 LICENSE.md for the complete license text.
 
-Catena Runtime Capture contains modified parser and turn-assembly code from:
+OpenFlywheel Runtime Capture contains modified parser and turn-assembly code from:
 
 - Langfuse Codex Observability Plugin
   https://github.com/langfuse/codex-observability-plugin
@@ -14,5 +14,12 @@ Catena Runtime Capture contains modified parser and turn-assembly code from:
   commit 5b3d4323c49f3839545fad36883ed02420ebc0ba
 
 Copyright Langfuse GmbH, distributed under the MIT License. Exact license
-texts, pinned source records and Catena modification notes are retained under
+texts, pinned source records and OpenFlywheel modification notes are retained under
 tap/third_party/ and tap/THIRD_PARTY_NOTICES.md.
+
+The OpenFlywheel console adapts a13n's sidebar layout, collection and session
+table styles, composer, theme and StatusPill from a13n revision aa6a5c3f3.
+Copyright 2026 Converge AI. Distributed under the Apache License, Version 2.0.
+
+The OpenFlywheel DSH evaluator uses packages from DeepSeek Harness.
+Copyright 2026 DeepSeek. The package license files are retained in the DSH bundle.

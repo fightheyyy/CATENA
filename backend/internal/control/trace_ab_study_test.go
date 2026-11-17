@@ -45,7 +45,7 @@ func abID(b int) string { return fmt.Sprintf("%032x", b+1) }
 // Shared byte-for-byte with the archived old tree. Adapters alone choose the
 // original Writer or current Collector. No model/RSI operations are involved.
 func TestTraceWriterCollectorAB(t *testing.T) {
-	if os.Getenv("CATENA_TRACE_AB") != "1" {
+	if os.Getenv("OPENFLYWHEEL_TRACE_AB") != "1" {
 		t.Skip("opt-in old binary vs Collector study")
 	}
 	integer := func(k string, d int) int {
@@ -58,16 +58,16 @@ func TestTraceWriterCollectorAB(t *testing.T) {
 		}
 		return n
 	}
-	seconds := integer("CATENA_AB_SECONDS", 60)
-	warm := integer("CATENA_AB_WARMUP", 10)
-	rps := integer("CATENA_AB_RPS", 10)
+	seconds := integer("OPENFLYWHEEL_AB_SECONDS", 60)
+	warm := integer("OPENFLYWHEEL_AB_WARMUP", 10)
+	rps := integer("OPENFLYWHEEL_AB_RPS", 10)
 	batch := 100
 	tenants := 20
-	prefix := os.Getenv("CATENA_AB_RUN")
+	prefix := os.Getenv("OPENFLYWHEEL_AB_RUN")
 	if prefix == "" {
-		t.Fatal("CATENA_AB_RUN required")
+		t.Fatal("OPENFLYWHEEL_AB_RUN required")
 	}
-	ch, e := abOpen(context.Background(), os.Getenv("CATENA_AB_DSN"))
+	ch, e := abOpen(context.Background(), os.Getenv("OPENFLYWHEEL_AB_DSN"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -188,9 +188,9 @@ func TestTraceWriterCollectorAB(t *testing.T) {
 			}
 		}()
 		start := abNow()
-		if phase == "measure" && os.Getenv("CATENA_AB_MARKER") != "" {
+		if phase == "measure" && os.Getenv("OPENFLYWHEEL_AB_MARKER") != "" {
 			b, _ := json.Marshal(map[string]any{"started": start})
-			if e = os.WriteFile(os.Getenv("CATENA_AB_MARKER"), b, 0600); e != nil {
+			if e = os.WriteFile(os.Getenv("OPENFLYWHEEL_AB_MARKER"), b, 0600); e != nil {
 				t.Fatal(e)
 			}
 		}
@@ -322,12 +322,12 @@ func TestTraceWriterCollectorAB(t *testing.T) {
 		ackLatencies = append(ackLatencies, (v.Ack-v.Enqueued)*1000)
 		last = max(last, complete)
 	}
-	result := map[string]any{"run": prefix, "mode": os.Getenv("CATENA_AB_MODE"), "seconds": seconds, "warmup_seconds": warm, "rps": rps, "batch_size": batch, "tenants": tenants, "payload_sha256": hex.EncodeToString(hash.Sum(nil)), "payload_bytes": payloadBytes, "span_count": len(events) * batch, "verified_unique_spans": seen * batch, "measurement_started": start, "measurement_finished": end, "last_completion": last, "effective_stored_spans_per_second": float64(seen*batch) / (last - start), "e2e_p50_ms": abQuantile(latencies, .5), "e2e_p95_ms": abQuantile(latencies, .95), "e2e_p99_ms": abQuantile(latencies, .99), "ack_p95_ms": abQuantile(ackLatencies, .95), "http_attempt_statuses": statuses, "peak_go_heap_bytes": heap, "events": events}
+	result := map[string]any{"run": prefix, "mode": os.Getenv("OPENFLYWHEEL_AB_MODE"), "seconds": seconds, "warmup_seconds": warm, "rps": rps, "batch_size": batch, "tenants": tenants, "payload_sha256": hex.EncodeToString(hash.Sum(nil)), "payload_bytes": payloadBytes, "span_count": len(events) * batch, "verified_unique_spans": seen * batch, "measurement_started": start, "measurement_finished": end, "last_completion": last, "effective_stored_spans_per_second": float64(seen*batch) / (last - start), "e2e_p50_ms": abQuantile(latencies, .5), "e2e_p95_ms": abQuantile(latencies, .95), "e2e_p99_ms": abQuantile(latencies, .99), "ack_p95_ms": abQuantile(ackLatencies, .95), "http_attempt_statuses": statuses, "peak_go_heap_bytes": heap, "events": events}
 	data, e := json.Marshal(result)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = os.WriteFile(os.Getenv("CATENA_AB_RESULT"), data, 0600); e != nil {
+	if e = os.WriteFile(os.Getenv("OPENFLYWHEEL_AB_RESULT"), data, 0600); e != nil {
 		t.Fatal(e)
 	}
 	t.Logf("%s: %d spans complete; stored %.2f Span/s, E2E P95 %.2fms", prefix, seen*batch, result["effective_stored_spans_per_second"], result["e2e_p95_ms"])

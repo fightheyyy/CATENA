@@ -257,7 +257,7 @@ export type SubagentLink = {
   sourceEventIds: string[];
 };
 
-/** A fully assembled Codex turn, ready to convert into Catena Canonical nodes. */
+/** A fully assembled Codex turn, ready to convert into OpenFlywheel Canonical nodes. */
 export type Turn = {
   turnId?: string;
   traceId?: string;

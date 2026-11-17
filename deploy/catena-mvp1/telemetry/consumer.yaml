@@ -27,7 +27,7 @@ exporters:
     endpoint: tcp://clickhouse:9000
     database: catena
     username: default
-    password: ${env:CATENA_CLICKHOUSE_PASSWORD}
+    password: ${env:OPENFLYWHEEL_CLICKHOUSE_PASSWORD}
     traces_table_name: otel_traces
     create_schema: false
     async_insert: false

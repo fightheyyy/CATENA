@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlparse
 
-from ..contracts import Candidate, OptimizationError, Trial, safe_id
+from ..contracts import DSH_PROMPT, Candidate, OptimizationError, Trial, safe_id
 from ..protocol import ModelConfig
 from ..runtime.cancellation import cancellable
 
@@ -47,10 +47,10 @@ class HarborCase:
             raise OptimizationError("registered Harbor task fingerprint differs from its manifest")
         config = HarborTaskConfig.model_validate_toml((root / "task.toml").read_text())
         if config.steps:
-            raise OptimizationError("CATENA currently supports single-step Harbor Cases only")
+            raise OptimizationError("OpenFlywheel currently supports single-step Harbor Cases only")
         declared = normalize_artifact_entries(config.artifacts)
         if any(a.service not in (None, "main") or a.exclude for a in declared):
-            raise OptimizationError("CATENA deliverables must be text files from the main Harbor service")
+            raise OptimizationError("OpenFlywheel deliverables must be text files from the main Harbor service")
         extras = artifacts if artifacts is not None else []
         if not isinstance(extras, list) or any(not isinstance(p, str) for p in extras):
             raise OptimizationError("Case artifacts must be absolute container file paths")
@@ -116,6 +116,9 @@ class HarborEvaluator:
             )
         }
         # No default/shared provider: use the owner model, pinned runtime and low effort.
+        dsh = DSH_PROMPT in candidate.files
+        agent = ("catena_engine.evaluation.dsh_agent:DSHAgent" if dsh
+                 else "catena_engine.evaluation.harbor_agent:RSICodex")
         config = JobConfig(
             job_name=trial_id,
             jobs_dir=self.output,
@@ -126,14 +129,14 @@ class HarborEvaluator:
             environment=EnvironmentConfig(type="docker", delete=True, override_cpus=1, override_memory_mb=1024),
             agents=[
                 AgentConfig(
-                    import_path="catena_engine.evaluation.harbor_agent:RSICodex",
+                    import_path=agent,
                     model_name=self.model.model,
                     kwargs={
                         "credential_ref": trial_id,
                         "harness_files": dict(candidate.files),
-                        "version": "0.160.0",
-                        "reasoning_effort": "low",
-                        "web_search": "disabled",
+                        **({} if dsh else {
+                            "version": "0.160.0", "reasoning_effort": "low", "web_search": "disabled",
+                        }),
                     },
                 )
             ],

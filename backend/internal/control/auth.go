@@ -60,10 +60,10 @@ func (c AuthConfig) Enabled() bool {
 
 func (c AuthConfig) Validate() error {
 	if c.GatewaySecret != "" && len(c.GatewaySecret) < 32 {
-		return errors.New("BARENA_GATEWAY_SECRET must contain at least 32 characters")
+		return errors.New("OPENFLYWHEEL_GATEWAY_SECRET must contain at least 32 characters")
 	}
 	if c.APITokenEncryptionKey != "" && len(c.APITokenEncryptionKey) < 32 {
-		return errors.New("BARENA_API_TOKEN_ENCRYPTION_KEY must contain at least 32 characters")
+		return errors.New("OPENFLYWHEEL_API_TOKEN_ENCRYPTION_KEY must contain at least 32 characters")
 	}
 	configured := 0
 	for _, value := range []string{
@@ -77,16 +77,16 @@ func (c AuthConfig) Validate() error {
 	}
 	if configured != 0 && configured != 3 {
 		return errors.New(
-			"BARENA_GITHUB_CLIENT_ID, BARENA_GITHUB_CLIENT_SECRET, and BARENA_GITHUB_REDIRECT_URL must be configured together",
+			"OPENFLYWHEEL_GITHUB_CLIENT_ID, OPENFLYWHEEL_GITHUB_CLIENT_SECRET, and OPENFLYWHEEL_GITHUB_REDIRECT_URL must be configured together",
 		)
 	}
 	if configured == 3 && c.APITokenEncryptionKey == "" {
-		return errors.New("BARENA_API_TOKEN_ENCRYPTION_KEY is required when GitHub authentication is enabled")
+		return errors.New("OPENFLYWHEEL_API_TOKEN_ENCRYPTION_KEY is required when GitHub authentication is enabled")
 	}
 	if c.RedirectURL != "" {
 		parsed, err := url.Parse(c.RedirectURL)
 		if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-			return errors.New("BARENA_GITHUB_REDIRECT_URL must be an absolute URL")
+			return errors.New("OPENFLYWHEEL_GITHUB_REDIRECT_URL must be an absolute URL")
 		}
 	}
 	return nil
@@ -118,7 +118,7 @@ func (c AuthConfig) normalized() AuthConfig {
 		transport.ResponseHeaderTimeout = githubNetworkLimit
 		// Some mainland-China egress paths blackhole Go's TLS 1.3 ClientHello
 		// while GitHub's TLS 1.2 endpoint remains healthy. Keep OAuth reliable on
-		// those paths without changing the public HTTPS policy of Catena itself.
+		// those paths without changing the public HTTPS policy of OpenFlywheel itself.
 		transport.TLSClientConfig = &tls.Config{
 			MinVersion: tls.VersionTLS12,
 			MaxVersion: tls.VersionTLS12,
@@ -373,7 +373,7 @@ func (s *HTTPServer) requireUser(w http.ResponseWriter, r *http.Request) (*User,
 }
 
 // requirePlatformGatewayUser authenticates project context supplied by the
-// Catena platform. A caller cannot become another project merely by
+// OpenFlywheel platform. A caller cannot become another project merely by
 // changing X-Barena-Project-ID: the method, request URI, project, actor,
 // timestamp, and exact request body are all covered by the shared HMAC.
 //

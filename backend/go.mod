@@ -1,4 +1,4 @@
-module github.com/fightheyyy/barena/platform
+module github.com/fightheyyy/OpenFlywheel
 
 go 1.25.0
 

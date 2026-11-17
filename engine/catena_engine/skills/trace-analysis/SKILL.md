@@ -25,3 +25,5 @@ insufficient, return no problems and explain why; do not invent causality.
 
 Do not generate patches/candidates, evaluate, or start optimization. First present
 problems and evidence. A human decides whether to begin a separate improvement Job.
+
+For a single selected trace, the workflow may include inspected read-only evidence in initial_evidence_untrusted. Cite its real Trace or Span references. Query for more spans when needed.

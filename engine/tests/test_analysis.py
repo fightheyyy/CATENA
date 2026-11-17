@@ -43,7 +43,7 @@ def test_trace_tools_use_private_callback_and_only_fetched_span_refs(tmp_path, m
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    monkeypatch.setenv("CATENA_CONTROL_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("OPENFLYWHEEL_CONTROL_URL", f"http://127.0.0.1:{server.server_port}")
     queries = TraceQueries({"job_id": "job-1", "token": "a" * 26})
     try:
         asyncio.run(queries("list_traces", {}))

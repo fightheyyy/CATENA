@@ -37,7 +37,8 @@ export type Artifact = {
 export type HumanReview = { artifact_id: string; decision: "adopt" | "reject"; reason: string; reviewer: string; created_at: string };
 
 export type AnalysisJob = {
- reviews?: HumanReview[]; checkpoint?: unknown;
+ session_id?: string; previous_job_id?: string;
+ reviews?: HumanReview[]; checkpoint?: unknown; deliveries?: { artifact_id: string; version: string; version_id: string; exported_at: string; recorded_by: string }[];
  schema?: string; job_id: string; analysis_job_id?: string; pipeline?: string; adapter?: string; artifacts: Artifact[];
  state: string; attempt?: number; next_attempt_at?: string; cancel_requested?: boolean; error?: string;
  source_kind?: string; source_trace_id?: string; source_trace_ids: string[]; source_agent_id?: string; source_conversation_id?: string;
@@ -156,4 +157,12 @@ export type WorkspaceData = {
   agentAvailable: boolean;
   traces: TraceSummary[];
   agents: AgentSummary[];
+};
+
+
+export type DatasetCase = {
+  harbor_id: string; trace_id: string; input: string; expected: string; verifier_sha256: string;
+};
+export type DatasetVersion = {
+  id: string; analysis_job_id: string; train: DatasetCase; validation: DatasetCase; reviewed_by: string;
 };

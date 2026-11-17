@@ -54,17 +54,17 @@ errors for each accepted trace. Re-running each real source through historical
 import produced the same Trace IDs, Span IDs, parent Span IDs, names and status
 codes as the live records. The Go Trace API and Web Trace View both rendered
 each as one successful Turn, two Model calls and one Tool with zero errors.
-The receiver recognizes native coding-agent evidence only from Catena's exact
+The receiver recognizes native coding-agent evidence only from OpenFlywheel's exact
 service/runtime attribute pairs; product-name substrings and retired aliases
 remain generic OTel.
 
 ## Fresh narrative-view baseline
 
 Two additional real Runtime runs used benign marker commands at execution
-time, so their retained Catena Traces are complete and were not redacted or
+time, so their retained OpenFlywheel Traces are complete and were not redacted or
 rewritten after capture:
 
-| Runtime | Runtime session | Catena trace | Retained flow |
+| Runtime | Runtime session | OpenFlywheel trace | Retained flow |
 | --- | --- | --- | --- |
 | Codex CLI `0.147.0` | `019fffe1-e019-7461-8db7-cf08b76a534b` | `b500a6a56a920efe1702f4b468e3917e` | Turn → Model → exact `exec` → Model |
 | Claude Code `2.1.112` | `1efff7fb-04ce-402c-859b-4a57a8ca18cf` | `2e83c300eff4332a3ae94b12da2617f0` | Turn → Model → exact `Bash` → Model |
@@ -72,7 +72,7 @@ rewritten after capture:
 Each trace contains four spans, zero errors, the complete prompt and final
 answer, full tool arguments/result, exact call ID, model Token usage and
 Runtime timestamps. The new-parser historical importer uploaded both into the
-local Catena stack. Browser acceptance verified the narrative and diagnostic
+local OpenFlywheel stack. Browser acceptance verified the narrative and diagnostic
 lenses at desktop, constrained 1200px and 390px widths with no horizontal
 overflow and zero console errors or warnings.
 

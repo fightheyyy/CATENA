@@ -44,7 +44,7 @@ done
 printf '%s\n' "$system_status"
 if ! grep -q '"analysis_engine":"ready"' <<<"$system_status" \
   || ! grep -q '"trace_store":"available"' <<<"$system_status"; then
-  echo "catena-server dependencies did not become ready" >&2
+  echo "openflywheel-server dependencies did not become ready" >&2
   exit 1
 fi
 curl -fsSL -o /dev/null "http://127.0.0.1:${app_port}/"
@@ -52,7 +52,7 @@ curl -fsSL -o /dev/null "http://127.0.0.1:${app_port}/"
 auth_session_status="$(curl -sS -o /dev/null -w '%{http_code}' \
   "http://127.0.0.1:${app_port}/v1/auth/session")"
 if [[ "$auth_session_status" != "200" ]]; then
-  echo "catena-server auth session endpoint returned $auth_session_status" >&2
+  echo "openflywheel-server auth session endpoint returned $auth_session_status" >&2
   exit 1
 fi
 
@@ -62,11 +62,11 @@ unauthenticated_ingest_status="$(curl -sS -o /dev/null -w '%{http_code}' \
   --data '{"resourceSpans":[]}' \
   "http://127.0.0.1:${app_port}/v1/otlp/v1/traces")"
 if [[ "$unauthenticated_ingest_status" != "401" && "$unauthenticated_ingest_status" != "404" ]]; then
-  echo "Catena ingress must reject a missing API token; got $unauthenticated_ingest_status" >&2
+  echo "OpenFlywheel ingress must reject a missing API token; got $unauthenticated_ingest_status" >&2
   exit 1
 fi
 
 "${compose[@]}" exec -T postgres pg_isready -U postgres -d postgres
 "${compose[@]}" exec -T clickhouse wget -qO- http://127.0.0.1:8123/ping
 echo
-echo "Catena MVP1 smoke passed: React + Go is public, four services are healthy, and ingestion is protected."
+echo "OpenFlywheel MVP1 smoke passed: React + Go is public, four services are healthy, and ingestion is protected."

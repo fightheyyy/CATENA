@@ -14,7 +14,7 @@ type Locale = "zh" | "en";
 const launcherCopy = {
   zh: {
     title: "开始一次分析",
-    body: "选择 Agent 和时间范围，Catena 会输出问题、证据和根因假设，再由你决定是否优化。",
+    body: "选择 Agent 和时间范围，OpenFlywheel 会输出问题、证据和根因假设，再由你决定是否优化。",
     agent: "Agent",
     chooseAgent: "选择 Agent",
     window: "分析范围",
@@ -34,11 +34,11 @@ const launcherCopy = {
   },
   en: {
     title: "Start an analysis",
-    body: "Choose an Agent and time range. Catena reports problems, evidence and hypotheses. You decide whether to improve.",
+    body: "Choose an Agent and time range. OpenFlywheel reports problems, evidence and hypotheses. You decide whether to improve.",
     agent: "Agent",
     chooseAgent: "Choose an Agent",
     window: "Time range",
-    objective: "What should Catena focus on? (optional)",
+    objective: "What should OpenFlywheel focus on? (optional)",
     objectivePlaceholder: "Leave blank to find the highest-impact problem",
     traces: "Traces",
     matched: "Available",

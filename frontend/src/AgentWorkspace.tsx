@@ -66,7 +66,7 @@ const agentCopy = {
     retry: "Retry",
     openTraces: "View Traces",
     analyze: "Create an output",
-    analyzeHint: "At least two Traces are required before Catena can distill recurring behavior into an improvement.",
+    analyzeHint: "At least two Traces are required before OpenFlywheel can distill recurring behavior into an improvement.",
     advanced: "Advanced details",
     identity: "Identity",
     agentID: "Agent ID",

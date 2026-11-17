@@ -32,18 +32,18 @@ type capacityRequest struct {
 // Open-loop attempt schedule with bounded clients. A full generator is counted
 // separately from server rejection; neither is reported as achieved throughput.
 func TestTraceCollectorCapacity(t *testing.T) {
-	if os.Getenv("CATENA_TRACE_CAPACITY") != "1" {
+	if os.Getenv("OPENFLYWHEEL_TRACE_CAPACITY") != "1" {
 		t.Skip("opt-in Collector capacity staircase")
 	}
-	rps, e := strconv.Atoi(os.Getenv("CATENA_CAPACITY_RPS"))
+	rps, e := strconv.Atoi(os.Getenv("OPENFLYWHEEL_CAPACITY_RPS"))
 	if e != nil || rps < 1 {
-		t.Fatal("CATENA_CAPACITY_RPS")
+		t.Fatal("OPENFLYWHEEL_CAPACITY_RPS")
 	}
 	seconds := 60
-	prefix := os.Getenv("CATENA_CAPACITY_RUN")
+	prefix := os.Getenv("OPENFLYWHEEL_CAPACITY_RUN")
 	batch := 100
 	tenants := 20
-	reader, e := OpenOTelTraceStore(context.Background(), os.Getenv("CATENA_CAPACITY_DSN"))
+	reader, e := OpenOTelTraceStore(context.Background(), os.Getenv("OPENFLYWHEEL_CAPACITY_DSN"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -67,7 +67,7 @@ func TestTraceCollectorCapacity(t *testing.T) {
 			}
 		}
 	}
-	endpoints := strings.Split(os.Getenv("CATENA_CAPACITY_GATEWAYS"), ",")
+	endpoints := strings.Split(os.Getenv("OPENFLYWHEEL_CAPACITY_GATEWAYS"), ",")
 	servers := []*httptest.Server{}
 	c := DefaultTraceIngestConfig()
 	c.Concurrency = 16
@@ -339,7 +339,7 @@ func TestTraceCollectorCapacity(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = os.WriteFile(os.Getenv("CATENA_CAPACITY_RESULT"), data, 0600); e != nil {
+	if e = os.WriteFile(os.Getenv("OPENFLYWHEEL_CAPACITY_RESULT"), data, 0600); e != nil {
 		t.Fatal(e)
 	}
 	t.Logf("target=%d actual attempts=%d/%d; ACK=%d verified=%d; sampled stored %.2f Span/s; P95 %.2fms", rps*100, visited-skipped, count, accepted*100, ackedSeen*100, result["sampled_window_stored_spans_per_second"], result["e2e_p95_ms"])

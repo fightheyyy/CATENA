@@ -79,17 +79,17 @@ Go 查询仍逐次按 Owner 过滤，Agent/时间窗过滤位于 LIMIT 前；模
    ```sh
    cd backend
    # 环境变量指向旧表所在数据库和可信的内网 Collector Gateway。
-   # CATENA_CLICKHOUSE_DSN / CATENA_COLLECTOR_URL 不包含在提交的脚本中。
-   go run ./cmd/catena-trace-replay --owner OWNER_ID
+   # OPENFLYWHEEL_CLICKHOUSE_DSN / OPENFLYWHEEL_COLLECTOR_URL 不包含在提交的脚本中。
+   go run ./cmd/openflywheel-trace-replay --owner OWNER_ID
    # 从最后成功输出的游标恢复；重投读取幂等。
-   go run ./cmd/catena-trace-replay --owner OWNER_ID --after-trace LAST_SUCCESSFUL_TRACE_ID
+   go run ./cmd/openflywheel-trace-replay --owner OWNER_ID --after-trace LAST_SUCCESSFUL_TRACE_ID
    ```
 
 4. 对真实业务 Trace 比较 Owner/Agent、Trace/Span 身份集合、层级、属性、事件、输入输出及查询结果；
    fixture/合成负载通过不能替代这一步。暂停写入期间的客户端记录也需补传、对账。
-5. 切换 `CATENA_TRACE_BACKEND=otel`，新写入经 `CATENA_COLLECTOR_URL`；恢复客户端上报，验证积压排空。
+5. 切换 `OPENFLYWHEEL_TRACE_BACKEND=otel`，新写入经 `OPENFLYWHEEL_COLLECTOR_URL`；恢复客户端上报，验证积压排空。
 
-`CATENA_TRACE_BACKEND=legacy` 只把查询切回保留的历史表，不 ALTER 旧表；新写入仍走 Collector，
+`OPENFLYWHEEL_TRACE_BACKEND=legacy` 只把查询切回保留的历史表，不 ALTER 旧表；新写入仍走 Collector，
 因此新数据不会出现在旧读视图。需要完整退回旧写入架构时，使用备份的旧部署版本及明确的数据补传计划。
 不做双写或静默合并两份数据。旧 Writer 仅保留为迁移对照测试代码，生产启动路径不再调用它。
 确认真实业务验收和保留策略之前，不删除旧表、Kafka 卷或 PostgreSQL 数据。
@@ -103,7 +103,7 @@ docker compose -p catena-trace-study -f deploy/catena-mvp1/compose.yml \
   up -d --scale otel-gateway=2 --scale otel-consumer=2 clickhouse otel-gateway otel-consumer
 # 从 docker compose port / docker port 获取 Gateway 的随机 loopback 测试端口。
 cd backend
-CATENA_OTEL_TEST_DSN=... CATENA_OTEL_TEST_GATEWAYS=... \
+OPENFLYWHEEL_OTEL_TEST_DSN=... OPENFLYWHEEL_OTEL_TEST_GATEWAYS=... \
   go test -count=1 -v -run 'TestCollector|TestOTelExporter|TestOTelAuthenticated|TestOTelReplay' ./internal/control
 ```
 
@@ -112,7 +112,7 @@ CATENA_OTEL_TEST_DSN=... CATENA_OTEL_TEST_GATEWAYS=... \
 
 ```sh
 # 独立 catena-trace-* 项目，初始 topic 必须是 6 分区；脚本会增加到 12，不能原地缩回。
-# 设置本地隔离 PostgreSQL 的 BARENA_TEST_DATABASE_URL；不可指向生产数据库。
+# 设置本地隔离 PostgreSQL 的 OPENFLYWHEEL_TEST_DATABASE_URL；不可指向生产数据库。
 python3 scripts/benchmark_trace_pipeline.py --project catena-trace-study --seconds 60
 ```
 

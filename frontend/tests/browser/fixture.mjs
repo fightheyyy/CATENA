@@ -69,6 +69,7 @@ export async function fixtureServer(overrides = {}) {
           input: summary.input_preview, output: `完成 ${id}`,
           attributes: { "catena.node.kind": "turn", "catena.state": "ok" } }] });
       }
+      if (pathname === "/v1/datasets") return json(res, {datasets:[{id:"fixture-dataset",analysis_job_id:"job-fixture",train:{harbor_id:"fixture-case"},validation:{harbor_id:"validation"}}]});
       if (pathname === "/v1/evaluation-cases") return json(res, {cases:[{id:"fixture-case"}]});
       if (pathname === "/v1/analysis-jobs") return state.failJobs ? json(res, { detail: "Output query temporarily failed" }, 503) : json(res, { analysis_jobs: state.jobs ? [currentJob()] : [] });
       if (pathname === "/v1/analysis-jobs/job-fixture/reviews" && req.method === "POST") {

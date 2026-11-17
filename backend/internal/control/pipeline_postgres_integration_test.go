@@ -15,9 +15,9 @@ import (
 )
 
 func TestPostgresPrivatePythonPipelinesPersistArtifacts(t *testing.T) {
-	python := os.Getenv("CATENA_ENGINE_TEST_PYTHON")
+	python := os.Getenv("OPENFLYWHEEL_ENGINE_TEST_PYTHON")
 	if python == "" {
-		t.Skip("CATENA_ENGINE_TEST_PYTHON is not configured; cross-process fixture only")
+		t.Skip("OPENFLYWHEEL_ENGINE_TEST_PYTHON is not configured; cross-process fixture only")
 	}
 	store, dsn := isolatedQueuePostgres(t)
 	if _, err := store.UpsertUser(context.Background(), User{ID: "local", GitHubID: 424242, Login: "fixture", DisplayName: "Fixture", CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
@@ -29,7 +29,7 @@ func TestPostgresPrivatePythonPipelinesPersistArtifacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(python, filepath.Join(root, "engine/tests/private_pipeline_fixture.py"))
-	cmd.Env = append(os.Environ(), "PYTHONPATH="+filepath.Join(root, "engine"), "CATENA_ENGINE_EXECUTIONS_ROOT="+t.TempDir())
+	cmd.Env = append(os.Environ(), "PYTHONPATH="+filepath.Join(root, "engine"), "OPENFLYWHEEL_ENGINE_EXECUTIONS_ROOT="+t.TempDir())
 	output, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

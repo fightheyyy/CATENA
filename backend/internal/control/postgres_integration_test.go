@@ -9,9 +9,9 @@ import (
 )
 
 func TestPostgresConcurrentProjectIdentityUpsert(t *testing.T) {
-	databaseURL := os.Getenv("BARENA_TEST_DATABASE_URL")
+	databaseURL := os.Getenv("OPENFLYWHEEL_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("BARENA_TEST_DATABASE_URL is not configured")
+		t.Skip("OPENFLYWHEEL_TEST_DATABASE_URL is not configured")
 	}
 	ctx := context.Background()
 	store, err := OpenPostgres(ctx, databaseURL)
@@ -55,9 +55,9 @@ func TestPostgresConcurrentProjectIdentityUpsert(t *testing.T) {
 }
 
 func TestPostgresAPITokenRecoverySurvivesStoreRestart(t *testing.T) {
-	databaseURL := os.Getenv("BARENA_TEST_DATABASE_URL")
+	databaseURL := os.Getenv("OPENFLYWHEEL_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("BARENA_TEST_DATABASE_URL is not configured")
+		t.Skip("OPENFLYWHEEL_TEST_DATABASE_URL is not configured")
 	}
 	ctx := context.Background()
 	store, err := OpenPostgres(ctx, databaseURL)
@@ -124,9 +124,9 @@ func TestPostgresAPITokenRecoverySurvivesStoreRestart(t *testing.T) {
 }
 
 func TestPostgresRegisteredAgentAndBoundKeyAreAtomic(t *testing.T) {
-	databaseURL := os.Getenv("BARENA_TEST_DATABASE_URL")
+	databaseURL := os.Getenv("OPENFLYWHEEL_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("BARENA_TEST_DATABASE_URL is not configured")
+		t.Skip("OPENFLYWHEEL_TEST_DATABASE_URL is not configured")
 	}
 	ctx := context.Background()
 	store, err := OpenPostgres(ctx, databaseURL)

@@ -12,6 +12,7 @@ from typing import Any
 SCHEMA = "catena.improvement_request.v1"
 RESULT_SCHEMA = "catena.improvement_result.v1"
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+DSH_PROMPT = "dsh-system-prompt.json"
 _SKILL = re.compile(r"\.agents/skills/[a-z0-9][a-z0-9_-]*/SKILL\.md\Z")
 
 
@@ -28,6 +29,19 @@ def safe_id(value: Any) -> str:
 def validate_files(files: dict[str, str]) -> dict[str, str]:
     if not isinstance(files, dict) or not 1 <= len(files) <= 32:
         raise OptimizationError("harness must contain 1–32 files")
+    if DSH_PROMPT in files:
+        content = files[DSH_PROMPT]
+        if set(files) != {DSH_PROMPT} or not isinstance(content, str) or len(content.encode()) > 32768:
+            raise OptimizationError("DSH targets accept one dsh-system-prompt.json component")
+        try:
+            config = json.loads(content)
+        except ValueError:
+            raise OptimizationError("invalid DSH SystemPrompt configuration") from None
+        if (not isinstance(config, dict) or set(config) != {"personaPrefix"} or
+                not isinstance(config["personaPrefix"], str) or not config["personaPrefix"].strip() or
+                "{{" in config["personaPrefix"]):
+            raise OptimizationError("DSH SystemPrompt requires a literal personaPrefix")
+        return {DSH_PROMPT: json.dumps(config, ensure_ascii=False)}
     if not isinstance(files.get("AGENTS.md"), str) or not files["AGENTS.md"].strip():
         raise OptimizationError("nonempty AGENTS.md is required")
     for path, content in files.items():
@@ -66,6 +80,8 @@ class Candidate:
             "notes": self.notes,
             "files": dict(self.files),
             "status": "unverified",
+            **({"harness": "dsh", "modification_type": "prompt", "changed_components": ["@deepseek-ai/dsh-system-prompt:personaPrefix"]}
+               if DSH_PROMPT in self.files and self.parents else {}),
         }
 
 

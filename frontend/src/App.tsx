@@ -1,3 +1,4 @@
+import { Datasets } from "./Datasets";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { api } from "./api";
@@ -6,7 +7,6 @@ import { useWorkspace } from "./useWorkspace";
 import { Icon, type IconName } from "./Icons";
 import type { AnalysisJob, Session, WorkspaceData } from "./types";
 
-const ManagedWorkspace = lazy(() => import("./ManagedWorkspace").then((module) => ({ default: module.ManagedWorkspace })));
 const AgentWorkspace = lazy(() => import("./AgentWorkspace").then((module) => ({ default: module.AgentWorkspace })));
 const ApiManagementPage = lazy(() => import("./ApiManagementPage").then((module) => ({ default: module.ApiManagementPage })));
 const WorkbenchWorkspace = lazy(() => import("./WorkbenchWorkspace").then((module) => ({ default: module.WorkbenchWorkspace })));
@@ -18,14 +18,14 @@ type Theme = "system" | "light" | "dark";
 
 const copy = {
   zh: {
-    nav: { sessions: "托管会话", runDetail: "运行详情", sandboxMonitor: "Sandbox", resources: "资源配额", home: "工作台", assistant: "工作台", cases: "实验", agents: "Agent", apiKeys: "连接", conversations: "对话", traces: "经历", evolution: "产出", settings: "设置" },
+    nav: { home: "概览", assistant: "工作台", cases: "实验", agents: "Agent", apiKeys: "连接", conversations: "对话", traces: "Trace", issues: "问题", datasets: "数据集", evolution: "实验", versions: "版本", settings: "设置" },
     signIn: "使用 GitHub 登录",
-    oauthFlowExpired: "登录流程已过期或从另一个地址发起。请重新登录，Catena 会自动使用正确的回调地址。",
-    oauthUpstreamUnavailable: "GitHub 连接暂时超时，请重新登录。Catena 不会保留失败的授权流程。",
+    oauthFlowExpired: "登录流程已过期或从另一个地址发起。请重新登录，OpenFlywheel 会自动使用正确的回调地址。",
+    oauthUpstreamUnavailable: "GitHub 连接暂时超时，请重新登录。OpenFlywheel 不会保留失败的授权流程。",
     oauthCancelled: "GitHub 授权已取消，你可以随时重新登录。",
     landingTitle: "从真实运行，找到可修复的问题。",
     landingBody: "回看 Codex 和 Claude Code 的运行证据，提炼可审查的 Skill 候选。",
-    landingNote: "原始运行留在端侧；Catena 保存可追溯的分析证据。",
+    landingNote: "原始运行留在端侧；OpenFlywheel 保存可追溯的分析证据。",
     homeTitle: "今天的 Agent 状态",
     homeBody: "通过 Codex 分析 Trace 并生成改进候选，经 Harbor 独立评测和人工审查。",
     agentsTitle: "Agent",
@@ -33,9 +33,9 @@ const copy = {
     tracesTitle: "Trace",
     tracesBody: "Trace 是运行证据，不是日志堆。工具调用、结果与产物会保留同一条因果链。",
     settingsTitle: "设置",
-    settingsBody: "让 Catena 更符合你的阅读习惯。",
+    settingsBody: "让 OpenFlywheel 更符合你的阅读习惯。",
     language: "语言",
-    languageBody: "选择 Catena 的界面语言。",
+    languageBody: "选择 OpenFlywheel 的界面语言。",
     theme: "主题",
     themeBody: "跟随系统，或固定使用浅色与深色外观。",
     themeSystem: "跟随系统",
@@ -46,7 +46,7 @@ const copy = {
     accountSettings: "账户设置",
     switchAccount: "切换账户",
     signOut: "退出登录",
-    loading: "正在读取 Catena 状态",
+    loading: "正在读取 OpenFlywheel 状态",
     loadFailed: "无法读取平台状态",
     blocked: "需要处理",
     agentMetric: "已观测 Agent",
@@ -57,12 +57,12 @@ const copy = {
     releases: "发布结论",
     recentRuns: "最近运行",
     noRuns: "还没有运行证据。接入 Agent 后，从一次 Explore 开始。",
-    noRuntime: "Catena Engine尚未就绪。",
+    noRuntime: "OpenFlywheel Engine尚未就绪。",
     observedAgents: "已观测 Agent",
-    cloudRuntime: "Catena Engine",
+    cloudRuntime: "OpenFlywheel Engine",
     noAgents: "还没有接入 Agent。先到 Agent 页面输入名称并生成专属接入密钥。",
     traceUnavailable: "Trace 存储尚未配置",
-    traceUnavailableBody: "为 Catena Server 配置 ClickHouse 后，Go 会直接接收和查询 OTLP Trace。",
+    traceUnavailableBody: "为 OpenFlywheel Server 配置 ClickHouse 后，Go 会直接接收和查询 OTLP Trace。",
     noTraces: "等待第一条 Trace",
     noTracesBody: "使用 Agent 的专属接入密钥作为 Bearer Token，把 OTLP/HTTP exporter 指向这个地址。",
     traceEndpoint: "OTLP Endpoint",
@@ -80,14 +80,14 @@ const copy = {
     latest: "最近更新",
   },
   en: {
-    nav: { sessions: "Sessions", runDetail: "Run detail", sandboxMonitor: "Sandboxes", resources: "Resources", home: "Workspace", assistant: "Workspace", cases: "Experiments", agents: "Agents", apiKeys: "Connections", conversations: "Conversations", traces: "History", evolution: "Outputs", settings: "Settings" },
+    nav: { home: "Overview", assistant: "Workspace", cases: "Experiments", agents: "Agents", apiKeys: "Connections", conversations: "Conversations", traces: "Traces", issues: "Issues", datasets: "Datasets", evolution: "Experiments", versions: "Versions", settings: "Settings" },
     signIn: "Continue with GitHub",
-    oauthFlowExpired: "This sign-in flow expired or started on another address. Restart it and Catena will use the canonical callback origin.",
-    oauthUpstreamUnavailable: "GitHub temporarily timed out. Restart sign-in; Catena does not retain the failed authorization flow.",
+    oauthFlowExpired: "This sign-in flow expired or started on another address. Restart it and OpenFlywheel will use the canonical callback origin.",
+    oauthUpstreamUnavailable: "GitHub temporarily timed out. Restart sign-in; OpenFlywheel does not retain the failed authorization flow.",
     oauthCancelled: "GitHub authorization was cancelled. You can restart sign-in at any time.",
     landingTitle: "Find fixable patterns in real Agent runs.",
     landingBody: "Review Codex and Claude Code evidence, then draft Skills grounded in the observed behavior.",
-    landingNote: "Your Agents run locally; Catena keeps the analysis traceable.",
+    landingNote: "Your Agents run locally; OpenFlywheel keeps the analysis traceable.",
     homeTitle: "Your Agent state today",
     homeBody: "Analyze traces with Codex, compare candidates in Harbor, and retain human decisions.",
     agentsTitle: "Agents",
@@ -95,9 +95,9 @@ const copy = {
     tracesTitle: "Traces",
     tracesBody: "A Trace is causal evidence, not a log pile. Tool calls, results, and artifacts stay linked.",
     settingsTitle: "Settings",
-    settingsBody: "Make Catena feel comfortable to read and use.",
+    settingsBody: "Make OpenFlywheel feel comfortable to read and use.",
     language: "Language",
-    languageBody: "Choose the language used by Catena.",
+    languageBody: "Choose the language used by OpenFlywheel.",
     theme: "Theme",
     themeBody: "Follow the system or keep a fixed light or dark appearance.",
     themeSystem: "System",
@@ -108,7 +108,7 @@ const copy = {
     accountSettings: "Account settings",
     switchAccount: "Switch account",
     signOut: "Sign out",
-    loading: "Reading Catena state",
+    loading: "Reading OpenFlywheel state",
     loadFailed: "Could not load platform state",
     blocked: "Action needed",
     agentMetric: "Observed Agents",
@@ -119,12 +119,12 @@ const copy = {
     releases: "Release decisions",
     recentRuns: "Recent runs",
     noRuns: "No execution evidence yet. Connect an Agent and begin with Explore.",
-    noRuntime: "The Catena Engine is not ready.",
+    noRuntime: "The OpenFlywheel Engine is not ready.",
     observedAgents: "Observed Agents",
-    cloudRuntime: "Catena Engine",
+    cloudRuntime: "OpenFlywheel Engine",
     noAgents: "No Agent yet. Open Agents, name it, and generate its dedicated connection key.",
     traceUnavailable: "Trace storage is not configured",
-    traceUnavailableBody: "Configure ClickHouse for Catena Server. Go then receives and queries OTLP Trace directly.",
+    traceUnavailableBody: "Configure ClickHouse for OpenFlywheel Server. Go then receives and queries OTLP Trace directly.",
     noTraces: "Waiting for the first Trace",
     noTracesBody: "Use the Agent's connection key as the Bearer Token and point the OTLP/HTTP exporter to this endpoint.",
     traceEndpoint: "OTLP Endpoint",
@@ -214,7 +214,7 @@ export function App() {
 
   const openAnalysisJob = useCallback((job: AnalysisJob) => {
     updateJobs([job]);
-    navigate("home", { agentID: job.source_agent_id, jobID: job.job_id });
+    navigate(job.pipeline === "analyze" ? "issues" : "evolution", { agentID: job.source_agent_id, jobID: job.job_id });
   }, [navigate, updateJobs]);
 
   const analyzeAgent = useCallback((agentID: string) => {
@@ -222,8 +222,9 @@ export function App() {
   }, [navigate]);
 
   const selectAnalysisJob = useCallback((jobID: string) => {
-    navigate(selection.route === "home" ? "home" : "evolution", { agentID: selection.agentID, jobID });
-  }, [navigate, selection.agentID, selection.route]);
+    const job = workspace?.analysisJobs.find(item => item.job_id === jobID);
+    navigate(job?.pipeline === "analyze" || (!job && selection.route === "issues") ? "issues" : selection.route === "versions" ? "versions" : "evolution", { agentID: selection.agentID, jobID });
+  }, [navigate, selection.agentID, selection.route, workspace]);
 
   const removeAnalysisJob = useCallback((jobID: string) => {
     removeJob(jobID);
@@ -447,12 +448,12 @@ function Landing({ locale, onLocale, loginURL, oauthError }: { locale: Locale; o
           <a className="primary-button" href={loginURL}>{t.signIn}</a>
         </div>
         <div className="landing-mark" aria-hidden="true">
-          <img src="/catena-mark.svg" alt="" />
+          <img src="/openflywheel-mark.svg" alt="" />
         </div>
       </section>
       <footer className="landing-footer">
         <span>{t.landingNote}</span>
-        <a href="https://github.com/fightheyyy/CATENA">GitHub</a>
+        <a href="https://github.com/fightheyyy/OpenFlywheel">GitHub</a>
       </footer>
     </main>
   );
@@ -460,9 +461,9 @@ function Landing({ locale, onLocale, loginURL, oauthError }: { locale: Locale; o
 
 function Brand() {
   return (
-    <a className="brand" href="/" aria-label="Catena home">
-      <img src="/catena-mark.svg" alt="" />
-      <span>catena</span>
+    <a className="brand" href="/" aria-label="OpenFlywheel home">
+      <img src="/openflywheel-mark.svg" alt="" />
+      <span>OpenFlywheel</span>
     </a>
   );
 }
@@ -489,10 +490,11 @@ function Sidebar({
   refreshing: boolean;
 }) {
   const t = copy[locale];
-  const icons: Record<Route, IconName> = { sessions: "agents", runDetail: "history", sandboxMonitor: "plug", resources: "settings", home: "home", assistant: "assistant", traces: "history", evolution: "outputs", agents: "agents", apiKeys: "plug", settings: "settings" };
+  const icons: Record<Route, IconName> = { home: "home", assistant: "assistant", traces: "history", issues: "outputs", datasets: "history", evolution: "outputs", versions: "outputs", agents: "agents", apiKeys: "plug", settings: "settings" };
   return (
     <aside className="sidebar">
       <div className="sidebar-brand"><Brand />{onRefresh && <button className="text-button icon-button" type="button" aria-label={locale === "zh" ? "刷新" : "Refresh"} title={locale === "zh" ? "刷新" : "Refresh"} disabled={refreshing} onClick={() => void onRefresh()}><Icon name="refresh" /></button>}</div>
+      <div className="sidebar-workspace"><span aria-hidden="true">C</span>{locale === "zh" ? "工作空间" : "Workspace"}</div>
       <nav aria-label={locale === "zh" ? "工作空间" : "Workspace"}>
         {primaryNavigationRoutes.map((item) => (
           <button
@@ -508,7 +510,8 @@ function Sidebar({
       </nav>
       <div className="sidebar-footer">
         <div className="sidebar-utilities">
-          {(["sandboxMonitor", "resources", "agents", "apiKeys", "settings"] as const).map((item) => <button key={item} className={route === item ? "nav-item active" : "nav-item"} type="button" aria-current={route === item ? "page" : undefined} onClick={() => onNavigate(item)}><Icon name={icons[item]} /><span>{t.nav[item]}</span></button>)}
+          <p className="sidebar-section-label">{locale === "zh" ? "管理" : "Management"}</p>
+          {(["apiKeys", "settings"] as const).map((item) => <button key={item} className={route === item ? "nav-item active" : "nav-item"} type="button" aria-current={route === item ? "page" : undefined} onClick={() => onNavigate(item)}><Icon name={icons[item]} /><span>{t.nav[item]}</span></button>)}
         </div>
         <AccountMenu
           locale={locale}
@@ -573,18 +576,18 @@ function RouteView({
   onLogout: () => void;
 }) {
   let content: React.ReactNode;
-  if (["sessions", "runDetail", "sandboxMonitor", "resources"].includes(route)) content = <ManagedWorkspace route={route} workspace={workspace} />;
-  else if (route === "home" && !selectedAnalysisJobID) content = <WorkbenchWorkspace key={session.user?.id ?? "local"} locale={locale} workspace={workspace} ownerID={session.user?.id ?? "local"} initialAgentID={selectedAgentID} onOpenTrace={onOpenAgentTraces} onOpenJob={onOpenAnalysisJob} onConnectAgent={onConnectAgent} onRefresh={onRefresh} />;
+  if (route === "home" && !selectedAnalysisJobID) content = <WorkbenchWorkspace key={session.user?.id ?? "local"} locale={locale} workspace={workspace} ownerID={session.user?.id ?? "local"} initialAgentID={selectedAgentID} onOpenTrace={onOpenAgentTraces} onOpenJob={onOpenAnalysisJob} onConnectAgent={onConnectAgent} onRefresh={onRefresh} />;
   else if (route === "agents") content = <AgentWorkspace locale={locale} workspace={workspace} initialAgentID={selectedAgentID} onSelectAgent={onOpenAgent} onAnalyze={onAnalyzeAgent} onOpenTraces={onOpenAgentTraces} onConnect={onConnectAgent} />;
   else if (route === "apiKeys") content = <ApiManagementPage locale={locale} workspace={workspace} onRefresh={onRefresh} onOpenAgent={onOpenAgent} />;
-  else if (route === "traces") content = <TraceExplorer locale={locale} workspace={workspace} initialAgentID={selectedTraceAgentID} initialTraceID={selectedTraceID} onSelectTrace={onOpenAgentTraces} refreshVersion={refreshVersion} />;
-  else if (route === "evolution" || route === "home") content = (
+  else if (route === "traces") content = <TraceExplorer locale={locale} workspace={workspace} initialAgentID={selectedTraceAgentID} initialTraceID={selectedTraceID} onSelectTrace={onOpenAgentTraces} onAnalysisStarted={onOpenAnalysisJob} refreshVersion={refreshVersion} />;
+  else if (route === "datasets") content = <Datasets jobs={workspace.analysisJobs} locale={locale} onOpen={onOpenAnalysisJob} />;
+  else if (route === "evolution" || route === "home" || route === "issues" || route === "versions") content = (
     <AnalysisWorkspace
       locale={locale}
       jobs={workspace.analysisJobs}
       agents={workspace.agents}
       initialJobID={selectedAnalysisJobID}
-      analysisOnly={route === "home"}
+      section={route === "versions" ? "versions" : route === "evolution" ? "experiments" : "issues"}
       onAnalyze={() => onAnalyzeAgent(selectedAnalysisAgentID)}
       onJobSelected={onSelectAnalysisJob}
       onJobDeleted={onDeleteAnalysisJob}

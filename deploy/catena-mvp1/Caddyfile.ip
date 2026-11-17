@@ -1,8 +1,8 @@
 {
-	default_sni {$CATENA_DOMAIN}
+	default_sni {$OPENFLYWHEEL_DOMAIN}
 }
 
-{$CATENA_DOMAIN} {
+{$OPENFLYWHEEL_DOMAIN} {
 	tls {
 		issuer acme {
 			profile shortlived

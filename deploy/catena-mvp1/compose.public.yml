@@ -2,13 +2,13 @@ services:
   caddy:
     image: caddy:2.10.2-alpine
     environment:
-      CATENA_DOMAIN: ${CATENA_DOMAIN:?CATENA_DOMAIN is required}
+      OPENFLYWHEEL_DOMAIN: ${OPENFLYWHEEL_DOMAIN:?OPENFLYWHEEL_DOMAIN is required}
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
     volumes:
-      - ${CATENA_CADDYFILE:-./Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ${OPENFLYWHEEL_CADDYFILE:-./Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
@@ -33,18 +33,18 @@ services:
     # reachable from the host. Keep TLS/SNI on the official hostnames while
     # allowing operators to select a proven reachable GitHub edge.
     extra_hosts:
-      - "github.com:${CATENA_GITHUB_WEB_IP:-140.82.114.4}"
-      - "api.github.com:${CATENA_GITHUB_API_IP:-140.82.114.6}"
+      - "github.com:${OPENFLYWHEEL_GITHUB_WEB_IP:-140.82.114.4}"
+      - "api.github.com:${OPENFLYWHEEL_GITHUB_API_IP:-140.82.114.6}"
     environment:
-      BARENA_INTERNAL_MODE: "0"
-      BARENA_GATEWAY_SECRET: ${CATENA_GATEWAY_SECRET:?CATENA_GATEWAY_SECRET is required}
-      BARENA_API_TOKEN_ENCRYPTION_KEY: ${CATENA_API_TOKEN_SECRET:?CATENA_API_TOKEN_SECRET is required}
-      BARENA_GITHUB_CLIENT_ID: ${CATENA_GITHUB_CLIENT_ID:?CATENA_GITHUB_CLIENT_ID is required}
-      BARENA_GITHUB_CLIENT_SECRET: ${CATENA_GITHUB_CLIENT_SECRET:?CATENA_GITHUB_CLIENT_SECRET is required}
-      BARENA_GITHUB_REDIRECT_URL: https://${CATENA_DOMAIN:?CATENA_DOMAIN is required}/api/auth/callback/github
-      BARENA_DATABASE_URL: postgresql://catena_core:${CATENA_CORE_DB_PASSWORD:?CATENA_CORE_DB_PASSWORD is required}@postgres:5432/catena_core?sslmode=disable
-      CATENA_CLICKHOUSE_DSN: http://default:${CATENA_CLICKHOUSE_PASSWORD:?CATENA_CLICKHOUSE_PASSWORD is required}@clickhouse:8123/catena?dial_timeout=5s
-      CATENA_ENGINE_TOKEN: ${CATENA_ENGINE_TOKEN:?CATENA_ENGINE_TOKEN is required}
+      OPENFLYWHEEL_INTERNAL_MODE: "0"
+      OPENFLYWHEEL_GATEWAY_SECRET: ${OPENFLYWHEEL_GATEWAY_SECRET:?OPENFLYWHEEL_GATEWAY_SECRET is required}
+      OPENFLYWHEEL_API_TOKEN_ENCRYPTION_KEY: ${OPENFLYWHEEL_API_TOKEN_SECRET:?OPENFLYWHEEL_API_TOKEN_SECRET is required}
+      OPENFLYWHEEL_GITHUB_CLIENT_ID: ${OPENFLYWHEEL_GITHUB_CLIENT_ID:?OPENFLYWHEEL_GITHUB_CLIENT_ID is required}
+      OPENFLYWHEEL_GITHUB_CLIENT_SECRET: ${OPENFLYWHEEL_GITHUB_CLIENT_SECRET:?OPENFLYWHEEL_GITHUB_CLIENT_SECRET is required}
+      OPENFLYWHEEL_GITHUB_REDIRECT_URL: https://${OPENFLYWHEEL_DOMAIN:?OPENFLYWHEEL_DOMAIN is required}/api/auth/callback/github
+      OPENFLYWHEEL_DATABASE_URL: postgresql://catena_core:${OPENFLYWHEEL_CORE_DB_PASSWORD:?OPENFLYWHEEL_CORE_DB_PASSWORD is required}@postgres:5432/catena_core?sslmode=disable
+      OPENFLYWHEEL_CLICKHOUSE_DSN: http://default:${OPENFLYWHEEL_CLICKHOUSE_PASSWORD:?OPENFLYWHEEL_CLICKHOUSE_PASSWORD is required}@clickhouse:8123/catena?dial_timeout=5s
+      OPENFLYWHEEL_ENGINE_TOKEN: ${OPENFLYWHEEL_ENGINE_TOKEN:?OPENFLYWHEEL_ENGINE_TOKEN is required}
     logging:
       options:
         max-size: "20m"
@@ -52,7 +52,7 @@ services:
 
   catena-engine:
     environment:
-      CATENA_ENGINE_TOKEN: ${CATENA_ENGINE_TOKEN:?CATENA_ENGINE_TOKEN is required}
+      OPENFLYWHEEL_ENGINE_TOKEN: ${OPENFLYWHEEL_ENGINE_TOKEN:?OPENFLYWHEEL_ENGINE_TOKEN is required}
     logging:
       options:
         max-size: "20m"
@@ -60,8 +60,8 @@ services:
 
   postgres:
     environment:
-      POSTGRES_PASSWORD: ${CATENA_POSTGRES_ADMIN_PASSWORD:?CATENA_POSTGRES_ADMIN_PASSWORD is required}
-      CATENA_CORE_DB_PASSWORD: ${CATENA_CORE_DB_PASSWORD:?CATENA_CORE_DB_PASSWORD is required}
+      POSTGRES_PASSWORD: ${OPENFLYWHEEL_POSTGRES_ADMIN_PASSWORD:?OPENFLYWHEEL_POSTGRES_ADMIN_PASSWORD is required}
+      OPENFLYWHEEL_CORE_DB_PASSWORD: ${OPENFLYWHEEL_CORE_DB_PASSWORD:?OPENFLYWHEEL_CORE_DB_PASSWORD is required}
     logging:
       options:
         max-size: "20m"
@@ -69,7 +69,7 @@ services:
 
   clickhouse:
     environment:
-      CLICKHOUSE_PASSWORD: ${CATENA_CLICKHOUSE_PASSWORD:?CATENA_CLICKHOUSE_PASSWORD is required}
+      CLICKHOUSE_PASSWORD: ${OPENFLYWHEEL_CLICKHOUSE_PASSWORD:?OPENFLYWHEEL_CLICKHOUSE_PASSWORD is required}
     logging:
       options:
         max-size: "20m"

@@ -17,13 +17,13 @@ test("the Agent registry hides telemetry-only aliases", () => {
 test("connection previews contain a placeholder and copied shell values remain literal", () => {
   const name = "O'Brien $env:PATH $(whoami) `value`";
   const preview = agentConnectionConfig("https://catena.example/", name, "powershell");
-  assert.ok(preview.includes("$env:CATENA_API_KEY = '<CATENA_API_KEY>'"));
+  assert.ok(preview.includes("$env:OPENFLYWHEEL_API_KEY = '<OPENFLYWHEEL_API_KEY>'"));
   assert.ok(preview.includes("O''Brien $env:PATH $(whoami) `value`"));
-  assert.ok(preview.includes("$env:CATENA_URL = 'https://catena.example'"));
+  assert.ok(preview.includes("$env:OPENFLYWHEEL_URL = 'https://catena.example'"));
   const copied = agentConnectionConfig("https://catena.example", name, "sh", "fixture'key");
-  assert.ok(copied.includes("export CATENA_API_KEY='fixture'\\''key'"));
+  assert.ok(copied.includes("export OPENFLYWHEEL_API_KEY='fixture'\\''key'"));
   assert.ok(copied.includes("O'\\''Brien $env:PATH $(whoami) `value`"));
-  assert.ok(!copied.includes("<CATENA_API_KEY>"));
+  assert.ok(!copied.includes("<OPENFLYWHEEL_API_KEY>"));
   assert.ok(copied.includes('/v1/otlp/v1/traces'));
 });
 

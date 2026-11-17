@@ -93,7 +93,7 @@ func (m *EngineClient) call(ctx context.Context, owner, method, path string, inp
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+m.config.Token)
-	req.Header.Set("X-Catena-Owner", owner)
+	req.Header.Set("X-OpenFlywheel-Owner", owner)
 	r, e := m.config.Client.Do(req)
 	if e != nil {
 		if ctx.Err() != nil {

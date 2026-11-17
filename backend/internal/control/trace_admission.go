@@ -23,7 +23,7 @@ func DefaultTraceIngestConfig() TraceIngestConfig {
 
 func TraceIngestConfigFromEnv(get func(string) string) (TraceIngestConfig, error) {
 	c := DefaultTraceIngestConfig()
-	for name, dst := range map[string]*int{"CATENA_INGEST_CONCURRENCY": &c.Concurrency, "CATENA_INGEST_PER_OWNER": &c.PerOwner, "CATENA_INGEST_MAX_SPANS": &c.MaxSpans} {
+	for name, dst := range map[string]*int{"OPENFLYWHEEL_INGEST_CONCURRENCY": &c.Concurrency, "OPENFLYWHEEL_INGEST_PER_OWNER": &c.PerOwner, "OPENFLYWHEEL_INGEST_MAX_SPANS": &c.MaxSpans} {
 		if v := get(name); v != "" {
 			n, e := strconv.Atoi(v)
 			if e != nil {
@@ -32,10 +32,10 @@ func TraceIngestConfigFromEnv(get func(string) string) (TraceIngestConfig, error
 			*dst = n
 		}
 	}
-	if v := get("CATENA_INGEST_TIMEOUT"); v != "" {
+	if v := get("OPENFLYWHEEL_INGEST_TIMEOUT"); v != "" {
 		n, e := time.ParseDuration(v)
 		if e != nil {
-			return c, errors.New("invalid CATENA_INGEST_TIMEOUT")
+			return c, errors.New("invalid OPENFLYWHEEL_INGEST_TIMEOUT")
 		}
 		c.Timeout = n
 	}

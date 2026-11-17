@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://catena.local/schemas/coding-agent-event-graph-v1.json",
-  "title": "Catena Coding Agent Canonical Event Graph v1",
+  "title": "OpenFlywheel Coding Agent Canonical Event Graph v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "runtime", "session_id", "source", "traces"],

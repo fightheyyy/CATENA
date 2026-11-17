@@ -9,7 +9,7 @@ Model-driven roles can analyze evidence and propose changes to `agent.md`, a Ski
 
 ## Decision
 
-Every Candidate is evidence-linked and `draft/unverified`. Catena displays and exports it but does not mutate or publish the target automatically. A release claim requires independent Barena Replay and deterministic verifier evidence.
+Every Candidate is evidence-linked and `draft/unverified`. OpenFlywheel displays and exports it but does not mutate or publish the target automatically. A release claim requires independent Barena Replay and deterministic verifier evidence.
 
 ## Consequences
 

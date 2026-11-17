@@ -17,6 +17,6 @@ def rsi(payload, event):
 
 
 if __name__ == "__main__":
-    server = create_server("127.0.0.1:0", "fixture-private", rsi, os.environ["CATENA_ENGINE_EXECUTIONS_ROOT"])
+    server = create_server("127.0.0.1:0", "fixture-private", rsi, os.environ["OPENFLYWHEEL_ENGINE_EXECUTIONS_ROOT"])
     print(f"http://127.0.0.1:{server.server_port}", flush=True)
     server.serve_forever()

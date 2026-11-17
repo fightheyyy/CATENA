@@ -40,10 +40,13 @@ type investigationRequest struct {
 }
 
 type improvementOptions struct {
-	Case            string          `json:"case_id"`
-	Baseline        json.RawMessage `json:"baseline,omitempty"`
-	Budget          json.RawMessage `json:"budget,omitempty"`
-	ValidationCases []string        `json:"validation_case_ids,omitempty"`
+	TargetAgentID   string            `json:"target_agent_id,omitempty"`
+	DatasetID       string            `json:"dataset_id,omitempty"`
+	CaseHashes      map[string]string `json:"case_hashes,omitempty"`
+	Case            string            `json:"case_id"`
+	Baseline        json.RawMessage   `json:"baseline,omitempty"`
+	Budget          json.RawMessage   `json:"budget,omitempty"`
+	ValidationCases []string          `json:"validation_case_ids,omitempty"`
 }
 
 type improvementRequest struct {
@@ -61,7 +64,7 @@ type analysisWorkflow struct {
 	engine      *EngineClient
 	credentials func(context.Context, string) (AnalysisModelCredentials, error)
 	openQuery   func(context.Context, AnalysisLease, AnalysisJob) (traceQueryCapability, func())
-	openTurn    func(context.Context, AnalysisLease, string, string) (string, func(), error)
+	openTurn    func(context.Context, AnalysisLease, string, string, string, string) (string, func(), error)
 }
 
 func (s analysisWorkflow) execute(ctx context.Context, lease AnalysisLease, job AnalysisJob) error {
@@ -88,7 +91,7 @@ func (s analysisWorkflow) execute(ctx context.Context, lease AnalysisLease, job 
 	}
 	common := workflowRequest{RequestID: job.ID, Model: model}
 	if s.openTurn != nil {
-		capability, closeWorkflow, openErr := s.openTurn(ctx, lease, owner, job.Pipeline)
+		capability, closeWorkflow, openErr := s.openTurn(ctx, lease, owner, job.Pipeline, job.SessionID, job.PreviousJobID)
 		if openErr != nil {
 			return openErr
 		}
@@ -140,7 +143,11 @@ func (s analysisWorkflow) execute(ctx context.Context, lease AnalysisLease, job 
 	if err != nil {
 		return err
 	}
+	original := result
 	result = sanitizeAnalysisJSON(result, engineMaxResponseBytes)
+	if job.Pipeline == "improve" && !dshContentPreserved(original, result) {
+		return errors.New("redaction changed a frozen DSH artifact; export withheld")
+	}
 	var out struct {
 		Status     string            `json:"status"`
 		Candidates []json.RawMessage `json:"candidates"`
@@ -176,6 +183,14 @@ func (s analysisWorkflow) execute(ctx context.Context, lease AnalysisLease, job 
 	json.Unmarshal(result, &provenanceFields)
 	provenanceFields["evidence_sha256"], _ = json.Marshal(job.EvidencePack.SHA256)
 	provenanceFields["execution_id"], _ = json.Marshal(job.ID)
+	var retained improvementOptions
+	if json.Unmarshal(job.Options, &retained) == nil && retained.DatasetID != "" {
+		provenanceFields["dataset_id"], _ = json.Marshal(retained.DatasetID)
+		provenanceFields["target"], _ = json.Marshal(map[string]any{
+			"agent_id": retained.TargetAgentID, "harness": "dsh", "modifiable": []string{"dsh-system-prompt.json"},
+			"delivery": "manual_export", "rollback": "frozen_baseline",
+		})
+	}
 	if job.SourceAnalysisJobID != "" {
 		provenanceFields["analysis_job_id"], _ = json.Marshal(job.SourceAnalysisJobID)
 		provenanceFields["analysis_input"] = job.AnalysisInput
@@ -211,4 +226,26 @@ func (s analysisWorkflow) saveAnalysisProgress(ctx context.Context, lease Analys
 		return err
 	}
 	return fmt.Errorf("%w: stage persistence unavailable", errAnalysisTemporary)
+}
+
+func dshContentPreserved(original, sanitized json.RawMessage) bool {
+	type snapshot struct {
+		Files map[string]string `json:"files"`
+	}
+	read := func(raw json.RawMessage) []snapshot {
+		var data struct {
+			Baseline   snapshot   `json:"baseline"`
+			Candidates []snapshot `json:"candidates"`
+		}
+		_ = json.Unmarshal(raw, &data)
+		return append([]snapshot{data.Baseline}, data.Candidates...)
+	}
+	before, after := read(original), read(sanitized)
+	for i, version := range before {
+		if prompt, dsh := version.Files["dsh-system-prompt.json"]; dsh &&
+			(i >= len(after) || after[i].Files["dsh-system-prompt.json"] != prompt) {
+			return false
+		}
+	}
+	return true
 }

@@ -4,7 +4,7 @@
 
 | 源码 | 职责 |
 |---|---|
-| `cmd/catena-server/` | 服务入口 |
+| `cmd/openflywheel-server/` | 服务入口 |
 | `internal/control/analysis_job.go` | 分析 / 改进准入、冻结证据、调用私有 Engine、保存结果 |
 | `internal/control/analysis_worker.go`、`postgres_analysis_queue.go` | Lease、Heartbeat、Fencing、取消、重试与超时 |
 | `internal/control/review.go`、`artifact.go` | 对比结果检查、人工决定和历史产物 |

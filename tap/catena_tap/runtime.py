@@ -30,16 +30,16 @@ def _truthy(value: str) -> bool:
 
 
 def _client_from_environment(environment: Dict[str, str]) -> Optional[OTLPHTTPClient]:
-    api_key = environment.get("CATENA_API_KEY", "").strip()
+    api_key = environment.get("OPENFLYWHEEL_API_KEY", "").strip()
     if not api_key:
         return None
     return OTLPHTTPClient(
         endpoint_from_environment(
-            environment.get("CATENA_OTLP_ENDPOINT", ""),
-            environment.get("CATENA_URL", ""),
+            environment.get("OPENFLYWHEEL_OTLP_ENDPOINT", ""),
+            environment.get("OPENFLYWHEEL_URL", ""),
         ),
         api_key,
-        debug=_truthy(environment.get("CATENA_TRACE_DEBUG", "")),
+        debug=_truthy(environment.get("OPENFLYWHEEL_TRACE_DEBUG", "")),
     )
 
 
@@ -177,6 +177,6 @@ def import_claude_transcript(
         return graph, rendered, [], []
     client = _client_from_environment(dict(os.environ if environment is None else environment))
     if client is None:
-        raise ValueError("CATENA_API_KEY is required for historical upload")
+        raise ValueError("OPENFLYWHEEL_API_KEY is required for historical upload")
     uploaded, failed = export_graph(graph, client)
     return graph, rendered, uploaded, failed

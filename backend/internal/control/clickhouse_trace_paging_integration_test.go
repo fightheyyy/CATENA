@@ -10,9 +10,9 @@ import (
 )
 
 func TestClickHouseTraceListPaging(t *testing.T) {
-	dsn := os.Getenv("CATENA_CLICKHOUSE_TEST_DSN")
+	dsn := os.Getenv("OPENFLYWHEEL_CLICKHOUSE_TEST_DSN")
 	if dsn == "" {
-		t.Skip("CATENA_CLICKHOUSE_TEST_DSN is not configured")
+		t.Skip("OPENFLYWHEEL_CLICKHOUSE_TEST_DSN is not configured")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

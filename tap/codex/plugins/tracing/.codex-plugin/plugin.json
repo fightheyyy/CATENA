@@ -1,18 +1,18 @@
 {
   "name": "tracing",
   "version": "0.2.0",
-  "description": "Export authoritative Codex rollout traces to Catena.",
+  "description": "Export authoritative Codex rollout traces to OpenFlywheel.",
   "author": {
-    "name": "Catena"
+    "name": "OpenFlywheel"
   },
   "license": "Apache-2.0",
   "keywords": ["codex", "hooks", "catena", "opentelemetry", "tracing"],
   "hooks": "./hooks/hooks.json",
   "interface": {
-    "displayName": "Catena Tracing",
-    "shortDescription": "Export Codex rollout evidence to Catena",
-    "longDescription": "Parses local Codex rollouts into Catena Canonical Event Graphs and sends deterministic OTLP spans to the configured Catena Agent endpoint.",
-    "developerName": "Catena",
+    "displayName": "OpenFlywheel Tracing",
+    "shortDescription": "Export Codex rollout evidence to OpenFlywheel",
+    "longDescription": "Parses local Codex rollouts into OpenFlywheel Canonical Event Graphs and sends deterministic OTLP spans to the configured OpenFlywheel Agent endpoint.",
+    "developerName": "OpenFlywheel",
     "category": "Coding",
     "capabilities": ["Read"],
     "defaultPrompt": [],

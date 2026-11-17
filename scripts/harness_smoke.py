@@ -30,7 +30,7 @@ def contract_engine(env, evidence):
     from catena_engine.workflow_harness import WorkflowHarness
 
     os.environ.update(env)
-    address = env["CATENA_ENGINE_ADDR"]
+    address = env["OPENFLYWHEEL_ENGINE_ADDR"]
     if address.rsplit(":", 1)[0] != "127.0.0.1":
         raise ValueError("contract Engine must bind an isolated loopback port")
 
@@ -60,7 +60,7 @@ def contract_engine(env, evidence):
             evidence.write_text(json.dumps(record, indent=2) + "\n")
         raise OptimizationError("contract fixture intentionally does not publish business artifacts")
 
-    with create_server(address, env["CATENA_ENGINE_TOKEN"], improvement_handler=probe) as server:
+    with create_server(address, env["OPENFLYWHEEL_ENGINE_TOKEN"], improvement_handler=probe) as server:
         server.serve_forever()
 
 
@@ -78,7 +78,7 @@ def main():
     if args.contract_engine:
         contract_engine(env, args.output)
         return
-    api = env["CATENA_MANAGED_AUTH_URL"].removesuffix("/internal/managed/authorize")
+    api = env["OPENFLYWHEEL_MANAGED_AUTH_URL"].removesuffix("/internal/managed/authorize")
     if urlsplit(api).hostname != "127.0.0.1":
         raise ValueError("the live check uses an isolated local Core")
     payload = (

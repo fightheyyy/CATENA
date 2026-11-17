@@ -39,7 +39,7 @@ func seedTestAnalysisModelConfig(t *testing.T, store Store, ownerUserID string) 
 	}
 }
 
-func mustHTTPHandler(store Store) *ManagedHTTPHandler {
+func mustHTTPHandler(store Store) *ControlHandler {
 	h, e := NewHTTPHandler(store, HTTPConfig{})
 	if e != nil {
 		panic(e)

@@ -7,7 +7,7 @@ import { fixtureServer, fakeToken } from "./fixture.mjs";
 import { populateWorkspace } from "./workspace-sample.mjs";
 
 let browser;
-before(async () => { browser = await chromium.launch({ headless: true, executablePath: process.env.CATENA_BROWSER_EXECUTABLE || undefined }); });
+before(async () => { browser = await chromium.launch({ headless: true, executablePath: process.env.OPENFLYWHEEL_BROWSER_EXECUTABLE || undefined }); });
 after(async () => { await browser?.close(); });
 
 async function setup(t, options = {}) {
@@ -24,11 +24,11 @@ async function setup(t, options = {}) {
 async function visible(locator) { await locator.waitFor({ state: "visible" }); }
 async function noOverflow(page) { assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false); }
 async function screenshot(page, name) {
-  if (!process.env.CATENA_BROWSER_ARTIFACTS) return;
-  await fs.mkdir(process.env.CATENA_BROWSER_ARTIFACTS, { recursive: true });
-  await page.screenshot({ path: path.join(process.env.CATENA_BROWSER_ARTIFACTS, name + "-viewport.png") });
+  if (!process.env.OPENFLYWHEEL_BROWSER_ARTIFACTS) return;
+  await fs.mkdir(process.env.OPENFLYWHEEL_BROWSER_ARTIFACTS, { recursive: true });
+  await page.screenshot({ path: path.join(process.env.OPENFLYWHEEL_BROWSER_ARTIFACTS, name + "-viewport.png") });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: path.join(process.env.CATENA_BROWSER_ARTIFACTS, name + ".png"), fullPage: true });
+  await page.screenshot({ path: path.join(process.env.OPENFLYWHEEL_BROWSER_ARTIFACTS, name + ".png"), fullPage: true });
 }
 
 test("Settings and Agent routes avoid unrelated endpoints; failed reads remain recoverable", async (t) => {
@@ -121,7 +121,7 @@ test("Trace mobile detail supports direct links, failures, retry and return to t
 test("Analysis polling publishes sourced unverified artifacts and cancellation retains acknowledgement", async (t) => {
  const {page,origin,state}=await setup(t);
  await page.goto(origin+"/evolution?job=job-fixture");
- await visible(page.getByRole("heading",{name:"从证据到改进"}));
+ await visible(page.getByRole("heading",{name:"实验"}));
  await page.getByRole("button",{name:"取消任务",exact:true}).click();
  await page.getByRole("button",{name:"取消任务",exact:true}).waitFor();
  state.jobComplete=true;
@@ -145,7 +145,7 @@ test("Agent setup copies a shell-safe secret only to clipboard and recovers firs
   await visible(page.getByText("检测失败，尚未确认接入状态", { exact: true }));
   const guide = page.locator(".agent-connection-guide");
   await guide.getByRole("combobox").selectOption("powershell");
-  assert.ok((await guide.locator("pre").innerText()).includes("<CATENA_API_KEY>"));
+  assert.ok((await guide.locator("pre").innerText()).includes("<OPENFLYWHEEL_API_KEY>"));
   await guide.getByRole("button", { name: "复制完整配置" }).click();
   await visible(guide.getByRole("button", { name: "配置已复制" }));
   const clipboard = await page.evaluate(() => navigator.clipboard.readText());
@@ -183,7 +183,7 @@ test("Workspace retains exact recent evidence and analysis links", async (t) => 
   const history = page.locator(".proactive-list").filter({ has: page.getByRole("heading", { name: "最近经历", exact: true }) });
   const analyses = page.locator(".proactive-list").filter({ has: page.getByRole("heading", { name: /^分析记录/ }) });
   await visible(history.getByRole("button").first());
-  assert.deepEqual(await page.locator(".sidebar nav button").allTextContents(), ["工作台", "托管会话", "经历", "产出"]);
+  assert.deepEqual(await page.locator(".sidebar nav button").allTextContents(), ["概览", "Agent", "Trace", "问题", "数据集", "实验", "版本"]);
   assert.equal(await history.getByRole("button").count(), 4);
   assert.equal(await history.locator("small").first().innerText(), state.traces[0].input_preview);
   await noOverflow(page);
@@ -194,7 +194,7 @@ test("Workspace retains exact recent evidence and analysis links", async (t) => 
   await page.goBack();
   await analyses.getByRole("button").first().click();
   await page.waitForURL(/job=job-fixture/);
-  await visible(page.getByRole("heading",{name:"从证据到改进"}));
+  await visible(page.getByRole("heading",{name:"实验"}));
 });
 
 test("Workspace retains analyses when history fails and can retry the failed read", async (t) => {
@@ -220,12 +220,12 @@ test("Mobile navigation stays reachable and retired conversation links return ho
   await screenshot(page, "overview-mobile");
   const nav = await page.locator(".sidebar nav").boundingBox();
   assert.ok(nav.y >= 740 && nav.y + nav.height <= 845, "primary navigation remains at the bottom of the viewport");
-  await page.locator(".sidebar nav").getByRole("button", { name: "经历", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Trace", exact: true }).click();
   await visible(page.locator(".trace-index"));
   await page.goto(origin + "/conversations");
   await page.waitForURL(/conversations/);
   await visible(page.locator(".proactive-page"));
-  assert.equal(await page.locator('.sidebar nav [aria-current="page"]').innerText(), "工作台");
+  assert.equal(await page.locator('.sidebar nav [aria-current="page"]').innerText(), "概览");
   await noOverflow(page);
 });
 
@@ -264,13 +264,13 @@ test("Analysis report is visible before collapsed history on narrow screens", as
  state.completedJob.objective = "核对路径发现失败";
  state.completedJob.artifacts[0].type = "analysis_report";
  state.completedJob.artifacts[0].payload = {summary: "执行目录与预期不一致。", problems: [{title: "错误的路径假设", evidence: "工具报告路径不存在。", evidence_refs: ["trace-first:span-1"], hypothesis: "未先发现实际目录。", uncertainty: "尚未独立复现。"}]};
- await page.goto(origin + "/evolution?job=job-fixture");
+ await page.goto(origin + "/issues?job=job-fixture");
  await visible(page.getByText("执行目录与预期不一致。", {exact: true}));
  assert.equal(await page.locator("#analysis-job-list").isVisible(), false);
  assert.ok((await page.locator(".analysis-summary").boundingBox()).y < 650);
  assert.equal(state.requests.some(r=>r.path === "/v1/evaluation-cases"), false);
- await page.getByRole("button", {name: "选择 Case，启动优化", exact: true}).click();
- await page.getByLabel("Harbor Case", {exact: true}).selectOption("fixture-case");
+ await page.getByRole("button", {name: "选择数据集，启动优化", exact: true}).click();
+ await page.getByLabel("数据集版本", {exact: true}).selectOption("fixture-dataset");
  await page.getByRole("button", {name: "暂不优化", exact: true}).click();
  assert.equal(state.requests.some(r=>r.path === "/v1/analysis-jobs" && r.method === "POST"), false);
  await page.getByRole("button", {name: /任务记录/}).click();

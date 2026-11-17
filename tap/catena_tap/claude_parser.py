@@ -2,7 +2,7 @@
 
 Upstream: https://github.com/langfuse/claude-observability-plugin
 Commit: 5b3d4323c49f3839545fad36883ed02420ebc0ba
-Catena removes the Langfuse SDK/emitter and retains the incremental reader,
+OpenFlywheel removes the Langfuse SDK/emitter and retains the incremental reader,
 turn assembly, strict tool_use_id routing, and subagent discovery algorithms.
 See ../third_party/langfuse-claude/SOURCE.md for the modification record.
 """
@@ -19,14 +19,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-DEBUG = os.environ.get("CATENA_TRACE_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
+DEBUG = os.environ.get("OPENFLYWHEEL_TRACE_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
 MAX_PENDING_TASK_NOTIFICATIONS = 50
 try:
-    MAX_CHARS = int(os.environ.get("CATENA_TRACE_MAX_CHARS", "20000"))
+    MAX_CHARS = int(os.environ.get("OPENFLYWHEEL_TRACE_MAX_CHARS", "20000"))
 except ValueError:
     MAX_CHARS = 20000
 
-STATE_DIR = Path(os.environ.get("CATENA_TRACE_STATE_DIR", "~/.catena/runtime/claude")).expanduser()
+STATE_DIR = Path(os.environ.get("OPENFLYWHEEL_TRACE_STATE_DIR", "~/.catena/runtime/claude")).expanduser()
 STATE_FILE = STATE_DIR / "state.json"
 LOCK_FILE = STATE_DIR / "state.lock"
 
