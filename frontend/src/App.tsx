@@ -2,13 +2,14 @@ import { Datasets } from "./Datasets";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { api } from "./api";
-import { primaryNavigationRoutes, readNavigation, navigationURL, type Route, type EvidenceSelection } from "./navigation";
+import { navigationModule, primaryNavigationRoutes, readNavigation, navigationURL, type Route, type EvidenceSelection } from "./navigation";
 import { useWorkspace } from "./useWorkspace";
 import { Icon, type IconName } from "./Icons";
 import type { AnalysisJob, Session, WorkspaceData } from "./types";
 
 const AgentWorkspace = lazy(() => import("./AgentWorkspace").then((module) => ({ default: module.AgentWorkspace })));
 const ApiManagementPage = lazy(() => import("./ApiManagementPage").then((module) => ({ default: module.ApiManagementPage })));
+const AgentStudio = lazy(() => import("./AgentStudio").then(module => ({ default: module.AgentStudio })));
 const WorkbenchWorkspace = lazy(() => import("./WorkbenchWorkspace").then((module) => ({ default: module.WorkbenchWorkspace })));
 const AnalysisWorkspace = lazy(() => import("./AnalysisWorkspace").then((module) => ({ default: module.AnalysisWorkspace })));
 const TraceExplorer = lazy(() => import("./TraceExplorer").then((module) => ({ default: module.TraceExplorer })));
@@ -18,16 +19,16 @@ type Theme = "system" | "light" | "dark";
 
 const copy = {
   zh: {
-    nav: { home: "概览", assistant: "工作台", cases: "实验", agents: "Agent", apiKeys: "连接", conversations: "对话", traces: "Trace", issues: "问题", datasets: "数据集", evolution: "实验", versions: "版本", settings: "设置" },
+    nav: { connections:"Connections",studio:"Agent Studio",reports:"Reports",home: "概览", assistant: "工作台", cases: "实验", agents: "Agent", apiKeys: "连接", conversations: "对话", traces: "Trace", issues: "问题", datasets: "数据集", evolution: "实验", versions: "版本", settings: "设置" },
     signIn: "使用 GitHub 登录",
     oauthFlowExpired: "登录流程已过期或从另一个地址发起。请重新登录，OpenFlywheel 会自动使用正确的回调地址。",
     oauthUpstreamUnavailable: "GitHub 连接暂时超时，请重新登录。OpenFlywheel 不会保留失败的授权流程。",
     oauthCancelled: "GitHub 授权已取消，你可以随时重新登录。",
-    landingTitle: "从真实运行，找到可修复的问题。",
-    landingBody: "回看 Codex 和 Claude Code 的运行证据，提炼可审查的 Skill 候选。",
+    landingTitle: "找出 AI Agent 的失败原因，验证改进效果。",
+    landingBody: "接入任务运行记录，分析失败原因，提出提示词或 Skill 修改，再用任务验证效果，审核后导出。",
     landingNote: "原始运行留在端侧；OpenFlywheel 保存可追溯的分析证据。",
     homeTitle: "今天的 Agent 状态",
-    homeBody: "通过 Codex 分析 Trace 并生成改进候选，经 Harbor 独立评测和人工审查。",
+    homeBody: "分析任务失败原因，提出提示词或 Skill 修改，对照测试后审核导出。",
     agentsTitle: "Agent",
     agentsBody: "这里只展示被观测和进化的目标 Agent；编排器与评测角色保留在 Trace 执行链中。",
     tracesTitle: "Trace",
@@ -80,7 +81,7 @@ const copy = {
     latest: "最近更新",
   },
   en: {
-    nav: { home: "Overview", assistant: "Workspace", cases: "Experiments", agents: "Agents", apiKeys: "Connections", conversations: "Conversations", traces: "Traces", issues: "Issues", datasets: "Datasets", evolution: "Experiments", versions: "Versions", settings: "Settings" },
+    nav: { connections:"Connections",studio:"Agent Studio",reports:"Reports",home: "Overview", assistant: "Workspace", cases: "Experiments", agents: "Agents", apiKeys: "Connections", conversations: "Conversations", traces: "Traces", issues: "Issues", datasets: "Datasets", evolution: "Experiments", versions: "Versions", settings: "Settings" },
     signIn: "Continue with GitHub",
     oauthFlowExpired: "This sign-in flow expired or started on another address. Restart it and OpenFlywheel will use the canonical callback origin.",
     oauthUpstreamUnavailable: "GitHub temporarily timed out. Restart sign-in; OpenFlywheel does not retain the failed authorization flow.",
@@ -89,7 +90,7 @@ const copy = {
     landingBody: "Review Codex and Claude Code evidence, then draft Skills grounded in the observed behavior.",
     landingNote: "Your Agents run locally; OpenFlywheel keeps the analysis traceable.",
     homeTitle: "Your Agent state today",
-    homeBody: "Analyze traces with Codex, compare candidates in Harbor, and retain human decisions.",
+    homeBody: "Investigate task failures, propose prompt or Skill changes, and review independent comparisons.",
     agentsTitle: "Agents",
     agentsBody: "Only target Agents appear here. Orchestrators and evaluator roles stay in the Trace execution chain.",
     tracesTitle: "Traces",
@@ -218,7 +219,7 @@ export function App() {
   }, [navigate, updateJobs]);
 
   const analyzeAgent = useCallback((agentID: string) => {
-    navigate("home", { agentID });
+    navigate("studio", { agentID });
   }, [navigate]);
 
   const selectAnalysisJob = useCallback((jobID: string) => {
@@ -279,7 +280,7 @@ export function App() {
         onSettings={() => navigate("settings")}
         onSwitchAccount={switchAccount}
         onLogout={logout}
-        onRefresh={["home", "agents", "apiKeys", "traces", "evolution"].includes(route) ? workspaceState.refresh : undefined}
+        onRefresh={["home", "agents", "apiKeys", "traces", "evolution", "connections", "studio", "reports"].includes(route) ? workspaceState.refresh : undefined}
         refreshing={workspaceState.loading}
       />
       <main className="main-canvas" id="workspace-content" tabIndex={-1}>
@@ -304,7 +305,7 @@ export function App() {
             onJobsUpdated={updateJobs}
             onAnalyzeAgent={analyzeAgent}
             onOpenAgentTraces={openAgentTraces}
-            onConnectAgent={() => navigate("apiKeys")}
+            onConnectAgent={() => navigate("connections")}
             onOpenAgent={(agentID) => navigate("agents", { agentID })}
             onRefresh={workspaceState.refresh}
             theme={theme}
@@ -490,7 +491,7 @@ function Sidebar({
   refreshing: boolean;
 }) {
   const t = copy[locale];
-  const icons: Record<Route, IconName> = { home: "home", assistant: "assistant", traces: "history", issues: "outputs", datasets: "history", evolution: "outputs", versions: "outputs", agents: "agents", apiKeys: "plug", settings: "settings" };
+  const icons: Record<Route, IconName> = {connections:"plug",studio:"agents",reports:"outputs", home: "home", assistant: "assistant", traces: "history", issues: "outputs", datasets: "history", evolution: "outputs", versions: "outputs", agents: "agents", apiKeys: "plug", settings: "settings" };
   return (
     <aside className="sidebar">
       <div className="sidebar-brand"><Brand />{onRefresh && <button className="text-button icon-button" type="button" aria-label={locale === "zh" ? "刷新" : "Refresh"} title={locale === "zh" ? "刷新" : "Refresh"} disabled={refreshing} onClick={() => void onRefresh()}><Icon name="refresh" /></button>}</div>
@@ -498,10 +499,10 @@ function Sidebar({
       <nav aria-label={locale === "zh" ? "工作空间" : "Workspace"}>
         {primaryNavigationRoutes.map((item) => (
           <button
-            className={route === item ? "nav-item active" : "nav-item"}
+            className={navigationModule(route) === item ? "nav-item active" : "nav-item"}
             key={item}
             type="button"
-            aria-current={route === item ? "page" : undefined}
+            aria-current={navigationModule(route) === item ? "page" : undefined}
             onClick={() => onNavigate(item)}
           >
             <Icon name={icons[item]} /><span>{t.nav[item]}</span>
@@ -509,10 +510,6 @@ function Sidebar({
         ))}
       </nav>
       <div className="sidebar-footer">
-        <div className="sidebar-utilities">
-          <p className="sidebar-section-label">{locale === "zh" ? "管理" : "Management"}</p>
-          {(["apiKeys", "settings"] as const).map((item) => <button key={item} className={route === item ? "nav-item active" : "nav-item"} type="button" aria-current={route === item ? "page" : undefined} onClick={() => onNavigate(item)}><Icon name={icons[item]} /><span>{t.nav[item]}</span></button>)}
-        </div>
         <AccountMenu
           locale={locale}
           session={session}
@@ -526,6 +523,7 @@ function Sidebar({
 }
 
 function RouteView({
+  onNavigate,
   route,
   locale,
   workspace,
@@ -576,12 +574,14 @@ function RouteView({
   onLogout: () => void;
 }) {
   let content: React.ReactNode;
-  if (route === "home" && !selectedAnalysisJobID) content = <WorkbenchWorkspace key={session.user?.id ?? "local"} locale={locale} workspace={workspace} ownerID={session.user?.id ?? "local"} initialAgentID={selectedAgentID} onOpenTrace={onOpenAgentTraces} onOpenJob={onOpenAnalysisJob} onConnectAgent={onConnectAgent} onRefresh={onRefresh} />;
+  if (route === "studio") content = <AgentStudio locale={locale} workspace={workspace} initialAgentID={selectedAgentID} onOpenJob={onOpenAnalysisJob} />;
+  else if (route === "connections") content = <ApiManagementPage locale={locale} workspace={workspace} onRefresh={onRefresh} onOpenAgent={onOpenAgent} />;
+  else if (route === "home" && !selectedAnalysisJobID) content = <WorkbenchWorkspace key={session.user?.id ?? "local"} locale={locale} workspace={workspace} ownerID={session.user?.id ?? "local"} initialAgentID={selectedAgentID} onOpenTrace={onOpenAgentTraces} onOpenJob={onOpenAnalysisJob} onConnectAgent={onConnectAgent} onRefresh={onRefresh} />;
   else if (route === "agents") content = <AgentWorkspace locale={locale} workspace={workspace} initialAgentID={selectedAgentID} onSelectAgent={onOpenAgent} onAnalyze={onAnalyzeAgent} onOpenTraces={onOpenAgentTraces} onConnect={onConnectAgent} />;
   else if (route === "apiKeys") content = <ApiManagementPage locale={locale} workspace={workspace} onRefresh={onRefresh} onOpenAgent={onOpenAgent} />;
   else if (route === "traces") content = <TraceExplorer locale={locale} workspace={workspace} initialAgentID={selectedTraceAgentID} initialTraceID={selectedTraceID} onSelectTrace={onOpenAgentTraces} onAnalysisStarted={onOpenAnalysisJob} refreshVersion={refreshVersion} />;
   else if (route === "datasets") content = <Datasets jobs={workspace.analysisJobs} locale={locale} onOpen={onOpenAnalysisJob} />;
-  else if (route === "evolution" || route === "home" || route === "issues" || route === "versions") content = (
+  else if (route === "evolution" || route === "home" || route === "issues" || route === "versions" || route === "reports") content = (
     <AnalysisWorkspace
       locale={locale}
       jobs={workspace.analysisJobs}
@@ -598,7 +598,17 @@ function RouteView({
   else if (route === "settings") content = <Settings locale={locale} session={session} theme={theme} onLocale={onLocale} onTheme={onTheme} onLogout={onLogout} />;
   else content = null;
 
-  return <Suspense fallback={<LoadingPanel label={copy[locale].loading} />}>{content}</Suspense>;
+  const module = navigationModule(route);
+  return <Suspense fallback={<LoadingPanel label={copy[locale].loading} />}>
+    {module === "reports" && <div className="module-subnav"><h1>Reports</h1><nav className="module-tabs" aria-label="Reports">
+      {([["reports",locale === "zh" ? "分析发现" : "Findings"],["evolution",locale === "zh" ? "改进与评测" : "Improvements"],["versions",locale === "zh" ? "候选版本与交付" : "Versions"]] as const).map(([key,label]) => <button key={key} aria-current={(route === key || (key === "reports" && route === "issues")) ? "page" : undefined} onClick={() => onNavigate(key)}>{label}</button>)}
+    </nav></div>}
+    {module === "connections" && route !== "settings" && <div className="module-subnav"><nav className="module-tabs" aria-label="Connections">
+      <button aria-current={route === "connections" || route === "apiKeys" ? "page" : undefined} onClick={() => onNavigate("connections")}>{locale === "zh" ? "Agent 与模型连接" : "Agents and model"}</button>
+      <button aria-current={route === "traces" ? "page" : undefined} onClick={() => onNavigate("traces")}>{locale === "zh" ? "数据源运行记录" : "Source records"}</button>
+    </nav></div>}
+    {content}
+  </Suspense>;
 }
 
 function PageHeader({ title }: { title: string }) {
@@ -643,7 +653,7 @@ function InlineNote({ children, tone = "neutral" }: { children: React.ReactNode;
 }
 
 function InlineError({ message, action, onRetry }: { message: string; action: string; onRetry: () => void }) {
-  return <div className="inline-error"><span>{message}</span><button type="button" className="text-button" onClick={onRetry}>{action}</button></div>;
+  return <div className="inline-error" role="alert"><span>{message}</span><button type="button" className="text-button" onClick={onRetry}>{action}</button></div>;
 }
 
 function LoadingPage({ label }: { label: string }) {

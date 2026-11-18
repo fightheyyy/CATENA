@@ -10,16 +10,17 @@ import (
 )
 
 type CreateAnalysisRequest struct {
-	PreviousJobID  string          `json:"previous_job_id,omitempty"`
-	AnalysisJobID  string          `json:"analysis_job_id,omitempty"`
-	ConversationID string          `json:"conversation_id,omitempty"`
-	Pipeline       string          `json:"pipeline"`
-	TraceID        string          `json:"trace_id,omitempty"`
-	AgentID        string          `json:"agent_id,omitempty"`
-	WindowStart    time.Time       `json:"window_start,omitempty"`
-	WindowEnd      time.Time       `json:"window_end,omitempty"`
-	Objective      string          `json:"objective,omitempty"`
-	Options        json.RawMessage `json:"options,omitempty"`
+	AgentDefinitionID string          `json:"agent_definition_id,omitempty"`
+	PreviousJobID     string          `json:"previous_job_id,omitempty"`
+	AnalysisJobID     string          `json:"analysis_job_id,omitempty"`
+	ConversationID    string          `json:"conversation_id,omitempty"`
+	Pipeline          string          `json:"pipeline"`
+	TraceID           string          `json:"trace_id,omitempty"`
+	AgentID           string          `json:"agent_id,omitempty"`
+	WindowStart       time.Time       `json:"window_start,omitempty"`
+	WindowEnd         time.Time       `json:"window_end,omitempty"`
+	Objective         string          `json:"objective,omitempty"`
+	Options           json.RawMessage `json:"options,omitempty"`
 }
 
 func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
@@ -81,6 +82,19 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 	var err error
 	var analysisInput json.RawMessage
 	var sessionID string
+	var definition json.RawMessage
+	if req.AgentDefinitionID != "" {
+		store, ok := s.store.(*PostgresStore)
+		if !ok {
+			writeProblem(w, 503, "Agent Studio requires PostgreSQL")
+			return
+		}
+		definition, err = store.readAgentDefinition(r, owner, req.AgentDefinitionID)
+		if err != nil {
+			writeProblem(w, 404, "Agent definition unavailable")
+			return
+		}
+	}
 	if req.PreviousJobID != "" {
 		if s.sandbox.URL == "" {
 			writeProblem(w, 503, "Workflow sessions unavailable")
@@ -98,6 +112,7 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, 400, "Continuation requires a completed session turn and a follow-up objective")
 			return
 		}
+		definition = previous.AgentDefinition
 		pack = *previous.EvidencePack
 		req.AnalysisJobID, req.Options = previous.SourceAnalysisJobID, previous.Options
 		analysisInput = previous.AnalysisInput
@@ -138,6 +153,7 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, 400, "a completed analysis with frozen evidence is required")
 			return
 		}
+		definition = source.AgentDefinition
 		pack = *source.EvidencePack
 		var options improvementOptions
 		_ = json.Unmarshal(req.Options, &options)
@@ -209,7 +225,7 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, _ := json.Marshal(req)
 	hash := sha256.Sum256(append(raw, []byte(pack.SHA256)...))
-	job := AnalysisJob{Schema: "catena.analysis_job.v2", ID: newID("analysis-job"), OwnerUserID: owner, Pipeline: req.Pipeline, Adapter: "dsh-skill", SourceAnalysisJobID: req.AnalysisJobID, AnalysisInput: analysisInput, Options: req.Options, SourceKind: pack.SourceKind, SourceConversationID: pack.SourceConversationID, SourceTraceID: pack.SourceTraceID, SourceTraceIDs: pack.SourceTraceIDs, SourceAgentID: pack.SourceAgentID, SourceRuntimeKind: pack.SourceRuntimeKind, WindowStart: pack.WindowStart, WindowEnd: pack.WindowEnd, Objective: sanitizeAnalysisText(req.Objective, 4000), IdempotencyKey: key, RequestFingerprint: hex.EncodeToString(hash[:]), State: AnalysisJobQueued, Stages: []AnalysisStage{{Name: "generate", State: AnalysisStageQueued}}, Artifacts: []Artifact{}, EvidencePack: &pack, CreatedAt: now, UpdatedAt: now}
+	job := AnalysisJob{AgentDefinition: definition, Schema: "catena.analysis_job.v2", ID: newID("analysis-job"), OwnerUserID: owner, Pipeline: req.Pipeline, Adapter: "dsh-skill", SourceAnalysisJobID: req.AnalysisJobID, AnalysisInput: analysisInput, Options: req.Options, SourceKind: pack.SourceKind, SourceConversationID: pack.SourceConversationID, SourceTraceID: pack.SourceTraceID, SourceTraceIDs: pack.SourceTraceIDs, SourceAgentID: pack.SourceAgentID, SourceRuntimeKind: pack.SourceRuntimeKind, WindowStart: pack.WindowStart, WindowEnd: pack.WindowEnd, Objective: sanitizeAnalysisText(req.Objective, 4000), IdempotencyKey: key, RequestFingerprint: hex.EncodeToString(hash[:]), State: AnalysisJobQueued, Stages: []AnalysisStage{{Name: "generate", State: AnalysisStageQueued}}, Artifacts: []Artifact{}, EvidencePack: &pack, CreatedAt: now, UpdatedAt: now}
 	if s.sandbox.URL != "" {
 		if sessionID == "" {
 			sessionID = job.ID

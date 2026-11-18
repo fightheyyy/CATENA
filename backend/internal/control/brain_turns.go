@@ -217,7 +217,7 @@ func (s *HTTPServer) completeBrainTurn(w http.ResponseWriter, r *http.Request) {
 // A lost worker with a potentially dispatched side effect requires review, never automatic replay.
 func (s *HTTPServer) beginBrainTool(w http.ResponseWriter, r *http.Request) {
 	access, ok := s.sandboxAccess(r)
-	if !ok || access.brain == nil {
+	if !ok || access.brain == nil || !definitionAllows(access.definition, "shell") {
 		writeProblem(w, 403, "Current Brain lease required")
 		return
 	}
@@ -262,12 +262,14 @@ func (s *HTTPServer) restoreBrainAccess(ctx context.Context, store *PostgresStor
 		return nil, false
 	}
 	var input struct {
-		Profile  string
-		Callback string
+		Profile    string
+		Callback   string
+		Definition json.RawMessage
 	}
 	if json.Unmarshal([]byte(clear), &input) != nil {
 		return nil, false
 	}
+	parent.definition = input.Definition
 	parent.lease.JobID = lease.Turn
 	parent.ctx = context.Background()
 	access.workflowAccess = &parent

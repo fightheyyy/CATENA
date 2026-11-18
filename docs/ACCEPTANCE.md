@@ -60,3 +60,27 @@ automated PR creation are outside this delivered path. Inference may repeat
 after a crash. Potentially dispatched shell operations stop for review instead
 of automatic takeover. Native Context checkpoints are bounded to 8 MiB before
 compression.
+
+## Three-module frontend and Agent Studio, 2026-11-18
+
+Connections, Agent Studio and Reports are the only primary navigation entries.
+The frontend build, 38 unit checks and 14 browser journeys passed, including
+mobile navigation, connection setup, Studio save/reload/run, failed reads,
+evidence deep links and human review. PostgreSQL tests verified definition
+ownership, revision conflicts, immutable job snapshots and tool permissions.
+The Docker resident-worker concurrency/recovery test also passed again.
+
+A native DSH test verified custom system instructions, native Skill loading and
+removed tools against a controlled model HTTP endpoint. The live browser then
+created a definition and ran the actual local model on the existing verifier
+failure Trace. Job `analysis-job-1794988542132-8b20188c1e45606f` completed with
+an evidence-cited report using definition revision 3. Its first two attempts
+failed: one used an invalid Span-only citation and one returned Markdown instead
+of JSON. Both failed records are retained; no validation was relaxed. The DSH profile
+now supplies explicit citation and raw JSON instructions.
+
+This frontend change did not rerun the complete Harbor comparison through the
+new Studio form or opted-in shell execution. The existing Harbor and delivery
+acceptance above remains separate evidence. Studio supports the two existing
+workflows and three existing tools; it does not add arbitrary workflow graphs,
+MCP management or GitHub Issue intake.

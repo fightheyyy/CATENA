@@ -10,7 +10,8 @@ both failed and successful traces, inspect a useful comparison before attributin
 the difference. Search again or inspect another Trace when a hypothesis needs a
 counterexample. Do not blindly enumerate every Trace or manufacture extra calls.
 
-Use only list_traces and get_trace. Owner, Agent and time permissions are fixed by
+Use only tools enabled for this turn. Trace tools are read-only; any enabled shell
+command must run in OpenSandbox. Owner, Agent and time permissions are fixed by
 the server and cannot be broadened. At most 20 calls and 300 seconds are available.
 A list scans at most 100 traces; use status and offset to choose a bounded page.
 Detail responses are redacted and paginated. Follow next_offset with get_trace

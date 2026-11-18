@@ -9,6 +9,7 @@ export const workspaceResources = {
 } as const;
 
 export const routeResources: Record<Route, Array<keyof typeof workspaceResources>> = {
+ connections:["agents"],studio:["agents","traces"],reports:["analysisJobs"],
   issues: ["agents", "analysisJobs"], datasets: ["analysisJobs"], versions: ["analysisJobs"],
   home: ["agents", "traces", "analysisJobs"],
   assistant: ["agents", "traces", "analysisJobs"],

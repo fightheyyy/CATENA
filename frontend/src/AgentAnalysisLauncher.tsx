@@ -14,13 +14,13 @@ type Locale = "zh" | "en";
 const launcherCopy = {
   zh: {
     title: "开始一次分析",
-    body: "选择 Agent 和时间范围，OpenFlywheel 会输出问题、证据和根因假设，再由你决定是否优化。",
+    body: "选择要检查的 AI 助手和时间范围，先获取失败原因与证据。随后可为需要修复的问题创建改进实验。",
     agent: "Agent",
     chooseAgent: "选择 Agent",
     window: "分析范围",
     objective: "希望重点关注什么？（可选）",
     objectivePlaceholder: "不填写则自动发现最值得修复的问题",
-    traces: "条 Trace",
+    traces: "条任务记录",
     matched: "可用",
     loading: "正在读取近期 Trace",
     insufficient: "这个范围内还没有足够的 Trace，至少需要 2 条。",

@@ -9,10 +9,10 @@ type Locale = "zh" | "en";
 
 const apiCopy = {
   zh: {
-    title: "连接",
-    body: "把日常使用的 Agent 连接到这里，让经历开始积累。",
+    title: "Connections",
+    body: "连接需要分析的 Agent 和 OTLP 数据源，配置用于分析的模型。然后在 Agent Studio 运行任务，在 Reports 查看结果。",
     llmTitle: "分析模型",
-    llmBody: "连接你自己的模型，用于分析 Trace、提炼产出。API Key 保存后不再展示。",
+    llmBody: "选择用于分析任务和提出修改建议的模型。保存配置后，即可在 Agent Studio 运行分析。API Key 保存后不再展示。",
     llmProvider: "Provider",
     llmBaseURL: "Base URL",
     llmModel: "Model",

@@ -47,6 +47,7 @@ export function AnalysisWorkspace({ locale, jobs, initialJobID, onAnalyze, onJob
    {selected ? <article className="analysis-document" key={selected.job_id}>
     <header className="analysis-document-header"><div className="analysis-job-meta"><span>{jobKind(selected,zh)}</span><span className={`analysis-status status-${selected.state}`}>{jobState(selected.state,zh)}</span><time dateTime={selected.created_at}>{jobDate(selected.created_at,locale)}</time></div>
      <h2>{selected.pipeline === "analyze" ? (zh ? "Trace 分析报告" : "Trace analysis report") : (zh ? "候选改进与验证" : "Candidate improvement & evaluation")}</h2>
+     {selected.agent_definition && <p>{selected.agent_definition.name} · v{selected.agent_definition.revision}</p>}
      <div className="analysis-context"><span>{selected.source_trace_ids.length || (selected.source_trace_id ? 1 : 0)} Trace</span><span>{zh ? "执行次数" : "Attempts"} {selected.attempt ?? 0}</span>{selected.analysis_job_id && <button className="text-button" onClick={()=>onJobSelected(selected.analysis_job_id!)}>{zh ? "↗ 查看来源分析" : "↗ Source analysis"}</button>}</div>
     </header>
     {selected.error && <p className="analysis-alert" role="alert">{selected.error}</p>}

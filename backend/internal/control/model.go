@@ -160,6 +160,7 @@ type AnalysisEvidencePack struct {
 }
 
 type AnalysisJob struct {
+	AgentDefinition      json.RawMessage   `json:"agent_definition,omitempty"`
 	SessionID            string            `json:"session_id,omitempty"`
 	PreviousJobID        string            `json:"previous_job_id,omitempty"`
 	SourceAnalysisJobID  string            `json:"analysis_job_id,omitempty"`

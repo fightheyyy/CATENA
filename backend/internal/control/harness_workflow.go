@@ -48,6 +48,7 @@ type workflowAccess struct {
 	session, previous string
 	mu                sync.Mutex
 	started           bool
+	definition        json.RawMessage
 }
 
 type sandboxTurnAccess struct {
@@ -77,8 +78,12 @@ func (s *HTTPServer) openWorkflow(ctx context.Context, lease AnalysisLease, owne
 	if err != nil {
 		return "", nil, err
 	}
+	job, jobErr := s.store.GetAnalysisJob(ctx, lease.JobID)
+	if jobErr != nil {
+		return "", nil, jobErr
+	}
 	key := sessionTokenHash(token)
-	s.workflowAccess.Store(key, &workflowAccess{ctx: ctx, lease: lease, owner: owner, kind: kind, session: session, previous: previous})
+	s.workflowAccess.Store(key, &workflowAccess{ctx: ctx, lease: lease, owner: owner, kind: kind, session: session, previous: previous, definition: job.AgentDefinition})
 	return token, func() { s.workflowAccess.Delete(key) }, nil
 }
 
@@ -134,6 +139,13 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 503, "sandbox or model unavailable")
 		return
 	}
+	var definition AgentDefinition
+	if len(access.definition) > 0 {
+		if json.Unmarshal(access.definition, &definition) != nil || (definition.Model != "" && definition.Model != credentials.Model) {
+			writeProblem(w, 400, "Update the Studio model to match the configured Connections model")
+			return
+		}
+	}
 	access.mu.Lock()
 	if access.started {
 		access.mu.Unlock()
@@ -155,6 +167,7 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 		"gateway":      s.sandbox.Gateway + "/internal/harness/model",
 		"tool_gateway": s.sandbox.Gateway + "/internal/harness/tool",
 		"callback":     turn.Callback,
+		"definition":   access.definition,
 	}
 	if access.session != "" {
 		store, ok := s.store.(*PostgresStore)
@@ -318,7 +331,7 @@ func (s *HTTPServer) workflowTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in workflowTool
-	if decodeJSON(w, r, &in) != nil || len(in.Arguments) == 0 || !workflowAllows(access.profile, in.Tool) {
+	if decodeJSON(w, r, &in) != nil || len(in.Arguments) == 0 || !workflowAllows(access.profile, in.Tool) || !definitionAllows(access.definition, in.Tool) {
 		writeProblem(w, 400, "invalid workflow tool")
 		return
 	}
@@ -421,4 +434,20 @@ func (h *ControlHandler) ModelGateway() http.Handler {
 		}
 		h.Handler.ServeHTTP(w, r)
 	})
+}
+
+func definitionAllows(raw json.RawMessage, tool string) bool {
+	if len(raw) == 0 || string(raw) == "null" {
+		return true
+	}
+	var definition AgentDefinition
+	if json.Unmarshal(raw, &definition) != nil {
+		return false
+	}
+	for _, name := range definition.Tools {
+		if name == tool {
+			return true
+		}
+	}
+	return false
 }

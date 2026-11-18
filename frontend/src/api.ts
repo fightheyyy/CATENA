@@ -1,4 +1,4 @@
-import type { DatasetVersion } from "./types";
+import type { StudioAgent, FlywheelRun, DatasetVersion } from "./types";
 import type {
   ApiToken,
   AgentTraceWindow,
@@ -59,6 +59,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+ studioAgents: () => request<{agents: StudioAgent[]}>("/v1/agent-definitions"),
+ saveStudioAgent: (agent: StudioAgent) => request<StudioAgent>(agent.id ? `/v1/agent-definitions/${encodeURIComponent(agent.id)}` : "/v1/agent-definitions", {method: agent.id ? "PUT" : "POST",body:JSON.stringify(agent)}),
+ startFlywheel: (input: Record<string, unknown>) => request<FlywheelRun>("/v1/flywheels", {method:"POST",headers:{"Idempotency-Key":crypto.randomUUID()},body:JSON.stringify(input)}),
+ flywheel: (id: string) => request<FlywheelRun>(`/v1/flywheels/${encodeURIComponent(id)}`),
   reviewAnalysisJob: async (jobID: string, artifactID: string, decision: "adopt" | "reject", reason: string) => normalizeAnalysisJob(
     await request<unknown>(`/v1/analysis-jobs/${encodeURIComponent(jobID)}/reviews`, { method: "POST", body: JSON.stringify({ artifact_id: artifactID, decision, reason }) }),
   ),
@@ -137,9 +141,9 @@ export const api = {
     await request<unknown>("/v1/analysis-jobs", { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify({ pipeline: job.pipeline, previous_job_id: job.job_id, objective }) }),
   ),
-  startTraceAnalysis: async (traceID: string, idempotencyKey: string) => normalizeAnalysisJob(
+  startTraceAnalysis: async (traceID: string, idempotencyKey: string, definitionID?: string) => normalizeAnalysisJob(
     await request<unknown>("/v1/analysis-jobs", { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
-      body: JSON.stringify({ pipeline: "analyze", trace_id: traceID }) }),
+      body: JSON.stringify({ pipeline: "analyze", trace_id: traceID, agent_definition_id: definitionID }) }),
   ),
   startAgentAnalysisJob: async (
     agentID: string,

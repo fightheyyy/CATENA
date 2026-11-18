@@ -15,6 +15,7 @@ import (
 
 type flywheelPrincipalKey struct{}
 type flywheelInput struct {
+	AgentDefinitionID  string            `json:"agent_definition_id,omitempty"`
 	TraceID            string            `json:"trace_id"`
 	Objective          string            `json:"objective"`
 	Train              string            `json:"train_case_id"`
@@ -60,6 +61,14 @@ func (s *HTTPServer) createFlywheel(w http.ResponseWriter, r *http.Request) {
 	owner := ""
 	if user != nil {
 		owner = user.ID
+	}
+	if input.AgentDefinitionID != "" {
+		raw, err := store.readAgentDefinition(r, owner, input.AgentDefinitionID)
+		var definition AgentDefinition
+		if err != nil || json.Unmarshal(raw, &definition) != nil || definition.Workflow != "flywheel" {
+			writeProblem(w, 400, "Select an Agent Studio definition with the flywheel workflow")
+			return
+		}
 	}
 	raw, _ := json.Marshal(input)
 	id := newID("flywheel")
@@ -180,7 +189,7 @@ func (s *HTTPServer) advanceFlywheel(ctx context.Context, store *PostgresStore, 
 	}
 	if analysis == "" {
 		var job AnalysisJob
-		err = s.invokeFlywheel(ctx, owner, id+"-analysis", CreateAnalysisRequest{Pipeline: "analyze", TraceID: input.TraceID, Objective: input.Objective}, s.createAnalysisJob, &job)
+		err = s.invokeFlywheel(ctx, owner, id+"-analysis", CreateAnalysisRequest{Pipeline: "analyze", TraceID: input.TraceID, Objective: input.Objective, AgentDefinitionID: input.AgentDefinitionID}, s.createAnalysisJob, &job)
 		if err != nil {
 			fail(err)
 			return

@@ -51,3 +51,26 @@ after a crash. Successfully committed Context is retained.
 Superduck OMA at `2656206f` informed the Worker/Session/Claim boundaries. Its
 checkout has no top-level source license. The production runtime imports
 published licensed DSH packages directly and imports no OMA source modules.
+
+## Product modules
+
+The frontend has three primary routes: `/connections`, `/studio` and `/reports`.
+Connections registers observed Agents, exposes their OTLP connection setup and
+stores the tenant's model credentials. Agent Studio defines the investigator or
+improvement Agent: model selection, additional system instructions, native DSH
+Skills, explicit tools and one of the two existing workflows. It does not define
+a second Agent Loop or a new workflow execution engine.
+
+Studio definitions are tenant-scoped PostgreSQL documents with optimistic
+revision checks. Each investigation freezes its definition in the persisted job;
+continuations and improvement jobs inherit that snapshot. The resident DSH worker
+loads its prompt, registers its Skills with the native Skill registry, and exposes
+only the selected tools. Go independently enforces the tool allowlist. Model
+selection uses the tenant's Connections provider. Reports identifies the Agent
+and revision alongside the existing findings, candidates, Harbor comparisons,
+human review and delivery exports. Historical evidence links remain supported.
+
+The Studio editor follows OMA's configuration layout using existing React controls.
+No OMA source modules or additional UI framework are imported. Workflows are the
+existing investigation and flywheel pipelines; arbitrary graphs, MCP server
+management and file-based Skill resource uploads are outside this MVP.

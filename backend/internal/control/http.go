@@ -83,6 +83,9 @@ func NewHTTPHandler(store Store, config HTTPConfig) (*ControlHandler, error) {
 		pool.pool.launch(server.workflowEvents)
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/agent-definitions", server.agentDefinitions)
+	mux.HandleFunc("POST /v1/agent-definitions", server.agentDefinitions)
+	mux.HandleFunc("PUT /v1/agent-definitions/{definition_id}", server.agentDefinitions)
 	mux.HandleFunc("POST /v1/flywheels", server.createFlywheel)
 	mux.HandleFunc("GET /v1/flywheels/{id}", server.getFlywheel)
 	mux.HandleFunc("POST /v1/flywheels/{id}/traces", server.linkFlywheelTrace)

@@ -37,6 +37,7 @@ export type Artifact = {
 export type HumanReview = { artifact_id: string; decision: "adopt" | "reject"; reason: string; reviewer: string; created_at: string };
 
 export type AnalysisJob = {
+ agent_definition?: StudioAgent;
  session_id?: string; previous_job_id?: string;
  reviews?: HumanReview[]; checkpoint?: unknown; deliveries?: { artifact_id: string; version: string; version_id: string; exported_at: string; recorded_by: string }[];
  schema?: string; job_id: string; analysis_job_id?: string; pipeline?: string; adapter?: string; artifacts: Artifact[];
@@ -165,4 +166,13 @@ export type DatasetCase = {
 };
 export type DatasetVersion = {
   id: string; analysis_job_id: string; train: DatasetCase; validation: DatasetCase; reviewed_by: string;
+};
+
+export type StudioAgent = {
+ id: string; revision: number; name: string; description: string; model: string; system_prompt: string;
+ skills: { name: string; description: string; content: string }[];
+ tools: string[]; workflow: "investigate" | "flywheel";
+};
+export type FlywheelRun = {
+ id: string; state: string; analysis_job_id: string; improvement_job_id: string; error?: string;
 };
