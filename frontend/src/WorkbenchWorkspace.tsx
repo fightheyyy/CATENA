@@ -76,14 +76,14 @@ export function WorkbenchWorkspace({ locale, workspace, ownerID, initialAgentID,
     <header className="proactive-hero">
       <h1>{zh ? "找出 AI Agent 的失败原因，验证改进效果" : "Find why your AI Agent fails. Test a better approach."}</h1>
       <p>{zh
-        ? "把你已有的 AI 助手（如代码助手）的任务运行记录接进来。OpenFlywheel 会分析问题、提出提示词或 Skill（可复用的任务指令）修改，并用任务对照测试，给你一份可审核的改进报告。"
-        : "Connect task records from an AI Agent you maintain, such as a coding assistant. OpenFlywheel investigates failures, proposes prompt or Skill changes, and tests them against the original version so you can review the results."}</p>
+        ? "把你已有的 AI 助手（如代码助手）的任务运行记录接进来。CATENA 会分析问题、提出提示词或 Skill（可复用的任务指令）修改，并用任务对照测试，给你一份可审核的改进报告。"
+        : "Connect task records from an AI Agent you maintain, such as a coding assistant. CATENA investigates failures, proposes prompt or Skill changes, and tests them against the original version so you can review the results."}</p>
       <div className="workbench-start-actions">
         <button className="primary-button compact" onClick={onConnectAgent}>{zh ? "接入我的 Agent" : "Connect my Agent"}</button>
         {example && <button className="secondary-button compact" onClick={() => onOpenJob(example)}>{zh ? "先看一个已完成的改进" : "See a completed improvement"}</button>}
       </div>
     </header>
-    <ol className="workbench-workflow" aria-label={zh ? "如何使用 OpenFlywheel" : "How OpenFlywheel works"}>
+    <ol className="workbench-workflow" aria-label={zh ? "如何使用 CATENA" : "How CATENA works"}>
       <li><h2>{zh ? "提供任务运行记录" : "Connect task records"}</h2><p>{zh ? "接入 Agent 的运行记录（Trace），保留任务、调用步骤和结果。" : "Connect your Agent's traces, including the task, execution steps and result."}</p></li>
       <li><h2>{zh ? "查看原因和修改建议" : "Review findings and changes"}</h2><p>{zh ? "分析会引用具体记录作为证据，再提出提示词或 Skill 的候选修改。" : "Investigations cite execution evidence and lead to proposed prompt or Skill changes."}</p></li>
       <li><h2>{zh ? "对照测试，再决定采用" : "Compare, then decide"}</h2><p>{zh ? "准备复现任务和独立验证用例，对比原版与修改版的结果，审核后导出。" : "Prepare reproduction and held-out tasks, compare the original and changed versions, then review and export."}</p></li>

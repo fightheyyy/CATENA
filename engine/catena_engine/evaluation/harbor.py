@@ -47,10 +47,10 @@ class HarborCase:
             raise OptimizationError("registered Harbor task fingerprint differs from its manifest")
         config = HarborTaskConfig.model_validate_toml((root / "task.toml").read_text())
         if config.steps:
-            raise OptimizationError("OpenFlywheel currently supports single-step Harbor Cases only")
+            raise OptimizationError("CATENA currently supports single-step Harbor Cases only")
         declared = normalize_artifact_entries(config.artifacts)
         if any(a.service not in (None, "main") or a.exclude for a in declared):
-            raise OptimizationError("OpenFlywheel deliverables must be text files from the main Harbor service")
+            raise OptimizationError("CATENA deliverables must be text files from the main Harbor service")
         extras = artifacts if artifacts is not None else []
         if not isinstance(extras, list) or any(not isinstance(p, str) for p in extras):
             raise OptimizationError("Case artifacts must be absolute container file paths")

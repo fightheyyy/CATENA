@@ -1,4 +1,4 @@
-# OpenFlywheel
+# CATENA
 
 **Open-Source Agent Data Flywheel Platform**
 

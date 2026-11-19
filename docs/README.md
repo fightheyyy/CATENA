@@ -1,4 +1,4 @@
-# OpenFlywheel documentation
+# CATENA documentation
 
 - [Product and API](../SPEC.md)
 - [Deployment and migration](../deploy/catena-mvp1/README.md)

@@ -1,6 +1,6 @@
-# OpenFlywheel specification
+# CATENA specification
 
-OpenFlywheel owns the improvement lifecycle for registered enterprise agents. Use a scoped Agent credential to submit traces to `POST /v1/otlp/v1/traces`. The gateway assigns owner and Agent identity before forwarding telemetry. Feedback and business outcomes are reserved as optional records keyed by owner, Agent and Trace. A future Feedback record carries a source, rating or note, and timestamp. An Outcome carries an external result ID, status and timestamp. These records are not yet ingested or treated as ground truth.
+CATENA owns the improvement lifecycle for registered enterprise agents. Use a scoped Agent credential to submit traces to `POST /v1/otlp/v1/traces`. The gateway assigns owner and Agent identity before forwarding telemetry. Feedback and business outcomes are reserved as optional records keyed by owner, Agent and Trace. A future Feedback record carries a source, rating or note, and timestamp. An Outcome carries an external result ID, status and timestamp. These records are not yet ingested or treated as ground truth.
 
 ## Workflow
 

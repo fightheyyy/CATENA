@@ -34,11 +34,11 @@ const launcherCopy = {
   },
   en: {
     title: "Start an analysis",
-    body: "Choose an Agent and time range. OpenFlywheel reports problems, evidence and hypotheses. You decide whether to improve.",
+    body: "Choose an Agent and time range. CATENA reports problems, evidence and hypotheses. You decide whether to improve.",
     agent: "Agent",
     chooseAgent: "Choose an Agent",
     window: "Time range",
-    objective: "What should OpenFlywheel focus on? (optional)",
+    objective: "What should CATENA focus on? (optional)",
     objectivePlaceholder: "Leave blank to find the highest-impact problem",
     traces: "Traces",
     matched: "Available",

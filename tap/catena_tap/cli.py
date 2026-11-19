@@ -1,4 +1,4 @@
-"""OpenFlywheel Coding Agent runtime parser CLI."""
+"""CATENA Coding Agent runtime parser CLI."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ RUNTIMES = ("codex", "claude")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="openflywheel", description="OpenFlywheel coding-agent evidence runtime")
+    parser = argparse.ArgumentParser(prog="openflywheel", description="CATENA coding-agent evidence runtime")
     parser.add_argument("--version", action="version", version=f"catena-runtime {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     trace = commands.add_parser("trace", help="parse or upload coding-agent runtime evidence")
@@ -32,7 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     importer.add_argument("path")
     importer.add_argument("--session-id", default="", help="validate the Runtime-native session id")
     importer.add_argument("--otlp", action="store_true", help="render OTLP JSON instead of the canonical graph")
-    importer.add_argument("--upload", action="store_true", help="upload to OpenFlywheel after parsing")
+    importer.add_argument("--upload", action="store_true", help="upload to CATENA after parsing")
     importer.add_argument("--trace-id", default="", help="Codex-only canonical trace filter")
     return parser
 

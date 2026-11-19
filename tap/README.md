@@ -1,9 +1,9 @@
-# OpenFlywheel Runtime Capture
+# CATENA Runtime Capture
 
-OpenFlywheel reads the authoritative local evidence written by Codex CLI and Claude
+CATENA reads the authoritative local evidence written by Codex CLI and Claude
 Code, assembles it with parsers derived from Langfuse's MIT-licensed open-source
 plugins, converts it to `catena.coding_agent.event_graph.v1`, and sends
-deterministic OTLP spans to OpenFlywheel. It does not proxy model traffic and does not
+deterministic OTLP spans to CATENA. It does not proxy model traffic and does not
 connect to Langfuse.
 
 Supported and acceptance-tested runtimes:
@@ -25,7 +25,7 @@ argument, or tool-result text. `scan` records every eligible Turn and every
 skipped source; `sample` creates a fixed-seed human labeling sheet; `score`
 calculates rates only after labels are filled. See the
 [study protocol](../docs/archive/FAILURE_STUDY.md). This is an offline research path,
-not an automatic failure verdict in the OpenFlywheel UI.
+not an automatic failure verdict in the CATENA UI.
 
 ## Configuration
 
@@ -73,7 +73,7 @@ codex plugin add tracing@catena-runtime
 ```
 
 Both hook paths are fail-open. Parser offsets and upload ledgers advance only
-after OpenFlywheel accepts every candidate trace. Span IDs are stable across retries,
+after CATENA accepts every candidate trace. Span IDs are stable across retries,
 so a crash after upload but before the local state rename is also idempotent.
 Codex CLI writes `task_complete` immediately after the synchronous Stop hook;
 the plugin therefore runs one bounded detached settle pass through the same
@@ -89,7 +89,7 @@ unchanged and the next Stop or an explicit historical import recovers the same
 stable spans.
 
 Runtime identity is authoritative. Codex CLI `0.147.0` supplies native
-`session_id` and `turn_id` but no W3C Trace ID, so OpenFlywheel deterministically
+`session_id` and `turn_id` but no W3C Trace ID, so CATENA deterministically
 encodes that exact pair as the transport Trace ID. Claude does the same with
 its native `sessionId` and user-row UUID. Neither path creates a Capture Session
 or fingerprints Prompt text.

@@ -1,4 +1,4 @@
-# Contributing to OpenFlywheel
+# Contributing to CATENA
 
 Go 1.25+, Python 3.12, Node 24, pnpm 10.24 and Docker Compose are used in CI.
 

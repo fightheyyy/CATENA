@@ -176,7 +176,7 @@ func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	index, err := fs.ReadFile(h.root, "index.html")
 	if err != nil {
-		http.Error(w, "OpenFlywheel Web is unavailable", http.StatusInternalServerError)
+		http.Error(w, "CATENA Web is unavailable", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

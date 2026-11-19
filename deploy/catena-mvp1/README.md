@@ -1,4 +1,4 @@
-# Deploy OpenFlywheel
+# Deploy CATENA
 
 Copy `.env.example` to `.env` and configure unique secrets and database passwords.
 The base Compose stack retains the Go API, Python Harbor Engine and trace
