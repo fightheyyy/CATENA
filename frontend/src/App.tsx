@@ -1,15 +1,15 @@
 import { Datasets } from "./Datasets";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { api } from "./api";
 import { navigationModule, primaryNavigationRoutes, readNavigation, navigationURL, type Route, type EvidenceSelection } from "./navigation";
 import { useWorkspace } from "./useWorkspace";
-import { Icon, type IconName } from "./Icons";
+import { CatenaMark, Icon, type IconName } from "./Icons";
 import type { AnalysisJob, Session, WorkspaceData } from "./types";
 
 const AgentWorkspace = lazy(() => import("./AgentWorkspace").then((module) => ({ default: module.AgentWorkspace })));
 const ApiManagementPage = lazy(() => import("./ApiManagementPage").then((module) => ({ default: module.ApiManagementPage })));
-const AgentStudio = lazy(() => import("./AgentStudio").then(module => ({ default: module.AgentStudio })));
+const AgentStudio = lazy(() => import("./AgentStudio").then((module) => ({ default: module.AgentStudio })));
 const WorkbenchWorkspace = lazy(() => import("./WorkbenchWorkspace").then((module) => ({ default: module.WorkbenchWorkspace })));
 const AnalysisWorkspace = lazy(() => import("./AnalysisWorkspace").then((module) => ({ default: module.AnalysisWorkspace })));
 const TraceExplorer = lazy(() => import("./TraceExplorer").then((module) => ({ default: module.TraceExplorer })));
@@ -19,128 +19,86 @@ type Theme = "system" | "light" | "dark";
 
 const copy = {
   zh: {
-    nav: { connections: "接入与策略", studio: "诊断策略", reports: "评测 CI", home: "概览", assistant: "诊断策略", cases: "评测", agents: "Agent", apiKeys: "接入与策略", conversations: "对话", traces: "Traces", issues: "分析发现", datasets: "冻结数据集", evolution: "对比评测", versions: "版本与交付", settings: "设置" },
+    nav: {
+      connections: "接入与策略",
+      studio: "诊断策略",
+      reports: "评测 CI",
+      home: "概览",
+      assistant: "诊断策略",
+      cases: "评测",
+      agents: "Agent",
+      apiKeys: "接入与策略",
+      conversations: "对话",
+      traces: "Traces",
+      signals: "故障信号",
+      issues: "分析发现",
+      datasets: "冻结数据集",
+      evolution: "对比评测",
+      versions: "版本与交付",
+      settings: "设置",
+    },
     signIn: "使用 GitHub 登录",
-    oauthFlowExpired: "登录流程已过期或从另一个地址发起。请重新登录，OpenFlywheel 会自动使用正确的回调地址。",
-    oauthUpstreamUnavailable: "GitHub 连接暂时超时，请重新登录。OpenFlywheel 不会保留失败的授权流程。",
-    oauthCancelled: "GitHub 授权已取消，你可以随时重新登录。",
-    landingTitle: "面向生产 Agent 的故障取证、冻结评测与防回归交付。",
-    landingBody: "收集线上 Agent Trace，用证据链定位根因，在隔离容器中对照验证 Prompt 或 Skill 补丁，人工审批后导出并保留回滚基线。",
-    landingNote: "业务 Agent 继续运行在你自己的环境；OpenFlywheel 专注可靠取证与评测 CI 闭环。",
-    homeTitle: "今天的 Agent 状态",
-    homeBody: "分析任务失败原因，提出提示词或 Skill 修改，对照测试后审核导出。",
-    agentsTitle: "Agent",
-    agentsBody: "这里只展示被观测和进化的目标 Agent；编排器与评测角色保留在 Trace 执行链中。",
-    tracesTitle: "Trace",
-    tracesBody: "Trace 是运行证据，不是日志堆。工具调用、结果与产物会保留同一条因果链。",
+    oauthFlowExpired: "登录流程已过期或从另一个地址发起，请重新登录。",
+    oauthUpstreamUnavailable: "GitHub 连接暂时超时，请重新登录。",
+    oauthCancelled: "GitHub 授权已取消，可随时重新登录。",
+    landingEyebrow: "PRODUCTION AGENT OBSERVABILITY & EVAL CI",
+    landingTitle: "面向生产 Agent 的故障取证、冻结评测与防回归交付",
+    landingBody: "采集真实 OTLP Trace，按因果链定位根因，在隔离容器中对照评测 Prompt 与 Skill 补丁，人工审批后安全交付并保留回滚基线。",
+    landingNote: "目标 Agent 留在你的环境中运行；OpenFlywheel 负责证据链、容器隔离与发布门禁。",
     settingsTitle: "设置",
-    settingsBody: "让 CATENA 更符合你的阅读习惯。",
-    language: "语言",
-    languageBody: "选择 CATENA 的界面语言。",
-    theme: "主题",
-    themeBody: "跟随系统，或固定使用浅色与深色外观。",
+    language: "界面语言",
+    theme: "外观主题",
     themeSystem: "跟随系统",
     themeLight: "浅色",
     themeDark: "深色",
     retry: "重试",
     account: "账户",
-    accountSettings: "账户设置",
+    accountSettings: "设置",
     switchAccount: "切换账户",
     signOut: "退出登录",
-    loading: "正在读取 CATENA 状态",
+    loading: "正在加载 OpenFlywheel",
     loadFailed: "无法读取平台状态",
-    blocked: "需要处理",
-    agentMetric: "已观测 Agent",
-    runtime: "Runtime",
-    runs: "运行",
-    issues: "问题",
-    cases: "回归 Case",
-    releases: "发布结论",
-    recentRuns: "最近运行",
-    noRuns: "还没有运行证据。接入 Agent 后，从一次 Explore 开始。",
-    noRuntime: "CATENA Engine尚未就绪。",
-    observedAgents: "已观测 Agent",
-    cloudRuntime: "CATENA Engine",
-    noAgents: "还没有接入 Agent。先到 Agent 页面输入名称并生成专属接入密钥。",
-    traceUnavailable: "Trace 存储尚未配置",
-    traceUnavailableBody: "为 CATENA Server 配置 ClickHouse 后，Go 会直接接收和查询 OTLP Trace。",
-    noTraces: "等待第一条 Trace",
-    noTracesBody: "使用 Agent 的专属接入密钥作为 Bearer Token，把 OTLP/HTTP exporter 指向这个地址。",
-    traceEndpoint: "OTLP Endpoint",
-    spans: "Span",
-    errors: "错误",
-    duration: "耗时",
-    close: "关闭",
-    traceLoadFailed: "Trace 详情读取失败",
-    input: "输入",
-    output: "输出",
-    noEvidence: "这个 Span 没有导出输入或输出证据。",
-    metadataOnly: "这个 Runtime 只导出了工具名与状态，没有输入或输出正文。",
-    statusReady: "可用",
-    statusUnavailable: "不可用",
-    latest: "最近更新",
   },
   en: {
-    nav: { connections: "Connections", studio: "Policies", reports: "Eval CI", home: "Overview", assistant: "Policies", cases: "Evaluations", agents: "Agents", apiKeys: "Connections", conversations: "Conversations", traces: "Traces", issues: "Findings", datasets: "Datasets", evolution: "Evaluations", versions: "Releases", settings: "Settings" },
+    nav: {
+      connections: "Connections",
+      studio: "Policies",
+      reports: "Eval CI",
+      home: "Overview",
+      assistant: "Policies",
+      cases: "Evaluations",
+      agents: "Agents",
+      apiKeys: "Connections",
+      conversations: "Conversations",
+      traces: "Traces",
+      signals: "Signals",
+      issues: "Findings",
+      datasets: "Datasets",
+      evolution: "Evaluations",
+      versions: "Releases",
+      settings: "Settings",
+    },
     signIn: "Continue with GitHub",
-    oauthFlowExpired: "This sign-in flow expired or started on another address. Restart it and OpenFlywheel will use the canonical callback origin.",
-    oauthUpstreamUnavailable: "GitHub temporarily timed out. Restart sign-in; OpenFlywheel does not retain the failed authorization flow.",
-    oauthCancelled: "GitHub authorization was cancelled. You can restart sign-in at any time.",
-    landingTitle: "Sentry + GitHub Actions CI for Production Agents.",
-    landingBody: "Capture causal Traces, freeze SHA-256 regression contracts, evaluate Prompt/Skill patches in isolated Harbor containers, and ship only after human review.",
-    landingNote: "Your target Agents stay in your runtime; OpenFlywheel owns evidence, isolation, and release verification.",
-    homeTitle: "Your Agent state today",
-    homeBody: "Investigate task failures, propose prompt or Skill changes, and review independent comparisons.",
-    agentsTitle: "Agents",
-    agentsBody: "Only target Agents appear here. Orchestrators and evaluator roles stay in the Trace execution chain.",
-    tracesTitle: "Traces",
-    tracesBody: "A Trace is causal evidence, not a log pile. Tool calls, results, and artifacts stay linked.",
+    oauthFlowExpired: "This sign-in flow expired or originated elsewhere. Please restart sign-in.",
+    oauthUpstreamUnavailable: "GitHub timed out temporarily. Please restart sign-in.",
+    oauthCancelled: "GitHub authorization was cancelled. Restart anytime.",
+    landingEyebrow: "PRODUCTION AGENT OBSERVABILITY & EVAL CI",
+    landingTitle: "Observability and Eval CI for Production Agents",
+    landingBody: "Capture causal OTLP Traces, freeze SHA-256 regression contracts, evaluate Prompt/Skill patches in isolated Harbor containers, and ship only after human review.",
+    landingNote: "Target Agents stay in your runtime; OpenFlywheel owns evidence, isolation, and release gates.",
     settingsTitle: "Settings",
-    settingsBody: "Make CATENA feel comfortable to read and use.",
     language: "Language",
-    languageBody: "Choose the language used by CATENA.",
-    theme: "Theme",
-    themeBody: "Follow the system or keep a fixed light or dark appearance.",
+    theme: "Appearance",
     themeSystem: "System",
     themeLight: "Light",
     themeDark: "Dark",
     retry: "Retry",
     account: "Account",
-    accountSettings: "Account settings",
+    accountSettings: "Settings",
     switchAccount: "Switch account",
     signOut: "Sign out",
-    loading: "Reading CATENA state",
+    loading: "Loading OpenFlywheel",
     loadFailed: "Could not load platform state",
-    blocked: "Action needed",
-    agentMetric: "Observed Agents",
-    runtime: "Runtime",
-    runs: "Runs",
-    issues: "Issues",
-    cases: "Regression cases",
-    releases: "Release decisions",
-    recentRuns: "Recent runs",
-    noRuns: "No execution evidence yet. Connect an Agent and begin with Explore.",
-    noRuntime: "The CATENA Engine is not ready.",
-    observedAgents: "Observed Agents",
-    cloudRuntime: "CATENA Engine",
-    noAgents: "No Agent yet. Open Agents, name it, and generate its dedicated connection key.",
-    traceUnavailable: "Trace storage is not configured",
-    traceUnavailableBody: "Configure ClickHouse for CATENA Server. Go then receives and queries OTLP Trace directly.",
-    noTraces: "Waiting for the first Trace",
-    noTracesBody: "Use the Agent's connection key as the Bearer Token and point the OTLP/HTTP exporter to this endpoint.",
-    traceEndpoint: "OTLP Endpoint",
-    spans: "Spans",
-    errors: "Errors",
-    duration: "Duration",
-    close: "Close",
-    traceLoadFailed: "Could not read Trace detail",
-    input: "Input",
-    output: "Output",
-    noEvidence: "This Span exported no input or output evidence.",
-    metadataOnly: "This Runtime exported the tool name and status, but no input or output content.",
-    statusReady: "Ready",
-    statusUnavailable: "Unavailable",
-    latest: "Latest update",
   },
 } as const;
 
@@ -223,8 +181,15 @@ export function App() {
   }, [navigate]);
 
   const selectAnalysisJob = useCallback((jobID: string) => {
-    const job = workspace?.analysisJobs.find(item => item.job_id === jobID);
-    navigate(job?.pipeline === "analyze" || (!job && selection.route === "issues") ? "issues" : selection.route === "versions" ? "versions" : "evolution", { agentID: selection.agentID, jobID });
+    const job = workspace?.analysisJobs.find((item) => item.job_id === jobID);
+    navigate(
+      job?.pipeline === "analyze" || (!job && selection.route === "issues")
+        ? "issues"
+        : selection.route === "versions"
+          ? "versions"
+          : "evolution",
+      { agentID: selection.agentID, jobID },
+    );
   }, [navigate, selection.agentID, selection.route, workspace]);
 
   const removeAnalysisJob = useCallback((jobID: string) => {
@@ -269,6 +234,8 @@ export function App() {
     window.location.assign("/v1/auth/github");
   };
 
+  const canRefresh = ["home", "agents", "apiKeys", "traces", "signals", "evolution", "connections", "studio", "reports", "issues", "versions"].includes(route);
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#workspace-content">{locale === "zh" ? "跳转至内容" : "Skip to content"}</a>
@@ -280,10 +247,10 @@ export function App() {
         onSettings={() => navigate("settings")}
         onSwitchAccount={switchAccount}
         onLogout={logout}
-        onRefresh={["home", "agents", "apiKeys", "traces", "evolution", "connections", "studio", "reports"].includes(route) ? workspaceState.refresh : undefined}
+        onRefresh={canRefresh ? workspaceState.refresh : undefined}
         refreshing={workspaceState.loading}
       />
-      <main className="main-canvas" id="workspace-content" tabIndex={-1}>
+      <main className={`main-canvas route-${route}`} id="workspace-content" tabIndex={-1}>
         {error ? <InlineError message={error} action={t.retry} onRetry={load} /> : null}
         {workspaceState.error ? <InlineError message={workspaceState.error} action={t.retry} onRetry={workspaceState.refresh} /> : null}
         {workspaceState.ready || route === "settings" ? (
@@ -292,7 +259,7 @@ export function App() {
             locale={locale}
             workspace={workspace}
             session={session}
-            onNavigate={navigateFromSidebar}
+            onNavigate={navigate}
             selectedAnalysisJobID={selection.jobID}
             selectedAnalysisAgentID={selection.agentID}
             selectedTraceAgentID={selection.agentID}
@@ -342,7 +309,7 @@ function AccountMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const user = session.user;
   const displayName = user?.display_name || user?.login || (locale === "zh" ? "本地账户" : "Local account");
-  const initial = displayName.trim().slice(0, 1).toUpperCase() || "C";
+  const initial = displayName.trim().slice(0, 1).toUpperCase() || "O";
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -396,25 +363,37 @@ function AccountMenu({
         <span className="account-avatar">
           {user?.avatar_url ? <img src={user.avatar_url} alt="" referrerPolicy="no-referrer" /> : initial}
         </span>
-        <span className="account-trigger-compact">{t.account}</span>
         <span className="account-trigger-name">{displayName}</span>
-        <span className="account-chevron" aria-hidden="true">⌄</span>
+        <Icon name="settings" className="account-chevron" />
       </button>
       {open ? (
-        <div className="account-popover" role="menu" style={{ "--account-popover-left": `${popoverPosition.left}px`, "--account-popover-bottom": `${popoverPosition.bottom}px` } as CSSProperties}>
+        <div
+          className="account-popover"
+          role="menu"
+          style={{ "--account-popover-left": `${popoverPosition.left}px`, "--account-popover-bottom": `${popoverPosition.bottom}px` } as CSSProperties}
+        >
           <div className="account-identity">
             <span className="account-avatar large">
               {user?.avatar_url ? <img src={user.avatar_url} alt="" referrerPolicy="no-referrer" /> : initial}
             </span>
-            <span><strong>{displayName}</strong>{user?.login ? <small>@{user.login}</small> : null}</span>
+            <div>
+              <strong>{displayName}</strong>
+              {user?.login ? <small>@{user.login}</small> : <small>{session.mode}</small>}
+            </div>
           </div>
           <div className="account-actions">
-            <button type="button" role="menuitem" onClick={() => { setOpen(false); onSettings(); }}>{t.accountSettings}</button>
+            <button type="button" role="menuitem" onClick={() => { setOpen(false); onSettings(); }}>
+              <Icon name="settings" /><span>{t.accountSettings}</span>
+            </button>
             {session.mode === "github" ? (
-              <button type="button" role="menuitem" disabled={busy} onClick={() => void runAccountAction(onSwitchAccount)}>{t.switchAccount}</button>
+              <button type="button" role="menuitem" disabled={busy} onClick={() => void runAccountAction(onSwitchAccount)}>
+                <span>{t.switchAccount}</span>
+              </button>
             ) : null}
             {session.mode === "github" ? (
-              <button className="danger" type="button" role="menuitem" disabled={busy} onClick={() => void runAccountAction(onLogout)}>{t.signOut}</button>
+              <button className="danger" type="button" role="menuitem" disabled={busy} onClick={() => void runAccountAction(onLogout)}>
+                <span>{t.signOut}</span>
+              </button>
             ) : null}
           </div>
           {error ? <p className="account-error" role="alert">{error}</p> : null}
@@ -437,24 +416,30 @@ function Landing({ locale, onLocale, loginURL, oauthError }: { locale: Locale; o
     <main className="landing">
       <header className="landing-nav">
         <Brand />
-        <button className="text-button" type="button" onClick={onLocale}>
+        <button className="ghost-button" type="button" onClick={onLocale}>
           {locale === "zh" ? "EN" : "中文"}
         </button>
       </header>
       <section className="landing-hero">
         <div className="landing-copy">
-          <h1>{locale === "zh" ? t.landingTitle.split("，").map((line, index) => <span key={line}>{line}{index === 0 ? "，" : ""}</span>) : t.landingTitle}</h1>
+          <span className="eyebrow">{t.landingEyebrow}</span>
+          <h1>{t.landingTitle}</h1>
           <p>{t.landingBody}</p>
-          {oauthErrorMessage ? <p className="landing-auth-error" role="alert">{oauthErrorMessage}</p> : null}
-          <a className="primary-button" href={loginURL}>{t.signIn}</a>
+          {oauthErrorMessage ? <p className="inline-alert error" role="alert">{oauthErrorMessage}</p> : null}
+          <div className="landing-cta">
+            <a className="primary-button" href={loginURL}>{t.signIn}</a>
+            <a className="secondary-button" href="https://github.com/fightheyyy/OpenFlywheel" target="_blank" rel="noreferrer">GitHub</a>
+          </div>
         </div>
         <div className="landing-mark" aria-hidden="true">
-          <img src="/openflywheel-mark.svg" alt="" />
+          <div className="landing-mark-frame">
+            <CatenaMark className="landing-catena-mark" />
+          </div>
         </div>
       </section>
       <footer className="landing-footer">
         <span>{t.landingNote}</span>
-        <a href="https://github.com/fightheyyy/OpenFlywheel">GitHub</a>
+        <span className="mono">OpenFlywheel · Catena</span>
       </footer>
     </main>
   );
@@ -463,7 +448,7 @@ function Landing({ locale, onLocale, loginURL, oauthError }: { locale: Locale; o
 function Brand() {
   return (
     <a className="brand" href="/" aria-label="OpenFlywheel home">
-      <img src="/openflywheel-mark.svg" alt="" />
+      <CatenaMark className="brand-mark" />
       <span>OpenFlywheel</span>
     </a>
   );
@@ -483,7 +468,7 @@ function Sidebar({
   route: Route;
   locale: Locale;
   session: Session;
-  onNavigate: (route: Route) => void;
+  onNavigate: (route: Route, evidence?: EvidenceSelection) => void;
   onSettings: () => void;
   onSwitchAccount: () => Promise<void>;
   onLogout: () => Promise<void>;
@@ -491,21 +476,51 @@ function Sidebar({
   refreshing: boolean;
 }) {
   const t = copy[locale];
-  const icons: Record<Route, IconName> = {connections:"plug",studio:"agents",reports:"outputs", home: "home", assistant: "assistant", traces: "history", issues: "outputs", datasets: "history", evolution: "outputs", versions: "outputs", agents: "agents", apiKeys: "plug", settings: "settings" };
+  const icons: Record<Route, IconName> = {
+    connections: "plug",
+    studio: "agents",
+    reports: "outputs",
+    home: "home",
+    assistant: "assistant",
+    traces: "activity",
+    signals: "alert",
+    issues: "outputs",
+    datasets: "layers",
+    evolution: "outputs",
+    versions: "outputs",
+    agents: "agents",
+    apiKeys: "plug",
+    settings: "settings",
+  };
+  const activeMod = navigationModule(route);
   return (
     <aside className="sidebar">
-      <div className="sidebar-brand"><Brand />{onRefresh && <button className="text-button icon-button" type="button" aria-label={locale === "zh" ? "刷新" : "Refresh"} title={locale === "zh" ? "刷新" : "Refresh"} disabled={refreshing} onClick={() => void onRefresh()}><Icon name="refresh" /></button>}</div>
-      <div className="sidebar-workspace"><span aria-hidden="true">C</span>{locale === "zh" ? "工作空间" : "Workspace"}</div>
-      <nav aria-label={locale === "zh" ? "工作空间" : "Workspace"}>
+      <div className="sidebar-brand">
+        <Brand />
+        {onRefresh ? (
+          <button
+            className={`icon-button ${refreshing ? "spinning" : ""}`}
+            type="button"
+            aria-label={locale === "zh" ? "刷新" : "Refresh"}
+            title={locale === "zh" ? "刷新" : "Refresh"}
+            disabled={refreshing}
+            onClick={() => void onRefresh()}
+          >
+            <Icon name="refresh" />
+          </button>
+        ) : null}
+      </div>
+      <nav className="sidebar-nav" aria-label={locale === "zh" ? "工作空间" : "Workspace"}>
         {primaryNavigationRoutes.map((item) => (
           <button
-            className={navigationModule(route) === item ? "nav-item active" : "nav-item"}
+            className={activeMod === item && route !== "settings" ? "nav-item active" : "nav-item"}
             key={item}
             type="button"
-            aria-current={navigationModule(route) === item ? "page" : undefined}
+            aria-current={activeMod === item && route !== "settings" ? "page" : undefined}
             onClick={() => onNavigate(item)}
           >
-            <Icon name={icons[item]} /><span>{t.nav[item]}</span>
+            <Icon name={icons[item]} />
+            <span>{t.nav[item]}</span>
           </button>
         ))}
       </nav>
@@ -552,7 +567,7 @@ function RouteView({
   locale: Locale;
   workspace: WorkspaceData;
   session: Session;
-  onNavigate: (route: Route) => void;
+  onNavigate: (route: Route, evidence?: EvidenceSelection) => void;
   selectedAnalysisJobID: string;
   selectedAnalysisAgentID: string;
   selectedTraceAgentID: string;
@@ -574,96 +589,229 @@ function RouteView({
   onLogout: () => void;
 }) {
   let content: React.ReactNode;
-  if (route === "studio") content = <AgentStudio locale={locale} workspace={workspace} initialAgentID={selectedAgentID} onOpenJob={onOpenAnalysisJob} />;
-  else if (route === "connections") content = <ApiManagementPage locale={locale} workspace={workspace} onRefresh={onRefresh} onOpenAgent={onOpenAgent} />;
-  else if (route === "home" && !selectedAnalysisJobID) content = <WorkbenchWorkspace key={session.user?.id ?? "local"} locale={locale} workspace={workspace} ownerID={session.user?.id ?? "local"} initialAgentID={selectedAgentID} onOpenTrace={onOpenAgentTraces} onOpenJob={onOpenAnalysisJob} onConnectAgent={onConnectAgent} onRefresh={onRefresh} />;
-  else if (route === "agents") content = <AgentWorkspace locale={locale} workspace={workspace} initialAgentID={selectedAgentID} onSelectAgent={onOpenAgent} onAnalyze={onAnalyzeAgent} onOpenTraces={onOpenAgentTraces} onConnect={onConnectAgent} />;
-  else if (route === "apiKeys") content = <ApiManagementPage locale={locale} workspace={workspace} onRefresh={onRefresh} onOpenAgent={onOpenAgent} />;
-  else if (route === "traces") content = <TraceExplorer locale={locale} workspace={workspace} initialAgentID={selectedTraceAgentID} initialTraceID={selectedTraceID} onSelectTrace={onOpenAgentTraces} onAnalysisStarted={onOpenAnalysisJob} refreshVersion={refreshVersion} />;
-  else if (route === "datasets") content = <Datasets jobs={workspace.analysisJobs} locale={locale} onOpen={onOpenAnalysisJob} />;
-  else if (route === "evolution" || route === "home" || route === "issues" || route === "versions" || route === "reports") content = (
-    <AnalysisWorkspace
-      locale={locale}
-      jobs={workspace.analysisJobs}
-      agents={workspace.agents}
-      initialJobID={selectedAnalysisJobID}
-      section={route === "versions" ? "versions" : route === "evolution" ? "experiments" : "issues"}
-      onAnalyze={() => onAnalyzeAgent(selectedAnalysisAgentID)}
-      onJobSelected={onSelectAnalysisJob}
-      onJobDeleted={onDeleteAnalysisJob}
-      onJobsUpdated={onJobsUpdated}
-      refreshVersion={refreshVersion}
-    />
+  if (route === "studio") {
+    content = <AgentStudio locale={locale} workspace={workspace} initialAgentID={selectedAgentID} onOpenJob={onOpenAnalysisJob} />;
+  } else if (route === "connections" || route === "apiKeys") {
+    content = <ApiManagementPage locale={locale} workspace={workspace} onRefresh={onRefresh} onOpenAgent={onOpenAgent} />;
+  } else if (route === "home" && !selectedAnalysisJobID) {
+    content = (
+      <WorkbenchWorkspace
+        key={session.user?.id ?? "local"}
+        locale={locale}
+        workspace={workspace}
+        ownerID={session.user?.id ?? "local"}
+        initialAgentID={selectedAgentID}
+        onOpenTrace={onOpenAgentTraces}
+        onOpenJob={onOpenAnalysisJob}
+        onConnectAgent={onConnectAgent}
+        onRefresh={onRefresh}
+      />
+    );
+  } else if (route === "agents") {
+    content = (
+      <AgentWorkspace
+        locale={locale}
+        workspace={workspace}
+        initialAgentID={selectedAgentID}
+        onSelectAgent={onOpenAgent}
+        onAnalyze={onAnalyzeAgent}
+        onOpenTraces={onOpenAgentTraces}
+        onConnect={onConnectAgent}
+      />
+    );
+  } else if (route === "traces" || route === "signals") {
+    content = (
+      <TraceExplorer
+        locale={locale}
+        workspace={workspace}
+        initialAgentID={selectedTraceAgentID}
+        initialTraceID={selectedTraceID}
+        initialView={route === "signals" ? "signals" : "traces"}
+        onSelectTrace={onOpenAgentTraces}
+        onAnalysisStarted={onOpenAnalysisJob}
+        onSwitchView={(nextView, targetAgentID) => onNavigate(nextView, { agentID: targetAgentID })}
+        onOpenJobByID={onSelectAnalysisJob}
+        refreshVersion={refreshVersion}
+      />
+    );
+  } else if (route === "datasets") {
+    content = <Datasets jobs={workspace.analysisJobs} locale={locale} onOpen={onOpenAnalysisJob} />;
+  } else if (route === "evolution" || route === "home" || route === "issues" || route === "versions" || route === "reports") {
+    content = (
+      <AnalysisWorkspace
+        locale={locale}
+        jobs={workspace.analysisJobs}
+        agents={workspace.agents}
+        initialJobID={selectedAnalysisJobID}
+        section={route === "versions" ? "versions" : route === "evolution" ? "experiments" : "issues"}
+        onAnalyze={() => onAnalyzeAgent(selectedAnalysisAgentID)}
+        onOpenTrace={(traceID, agentID) => onOpenAgentTraces(agentID ?? "", traceID)}
+        onJobSelected={onSelectAnalysisJob}
+        onJobDeleted={onDeleteAnalysisJob}
+        onJobsUpdated={onJobsUpdated}
+        refreshVersion={refreshVersion}
+      />
+    );
+  } else if (route === "settings") {
+    content = <Settings locale={locale} session={session} theme={theme} onLocale={onLocale} onTheme={onTheme} onLogout={onLogout} />;
+  } else {
+    content = null;
+  }
+
+  const mod = navigationModule(route);
+  const zh = locale === "zh";
+
+  return (
+    <Suspense fallback={<LoadingPanel label={copy[locale].loading} />}>
+      {mod === "reports" ? (
+        <div className="module-subnav">
+          <div className="module-subnav-head">
+            <h1>{zh ? "评测 CI" : "Eval CI"}</h1>
+            <nav className="module-tabs" aria-label={zh ? "评测 CI" : "Eval CI"}>
+              {([
+                ["reports", zh ? "分析发现" : "Findings", "1"],
+                ["datasets", zh ? "冻结数据集" : "Frozen Datasets", "2"],
+                ["evolution", zh ? "对比评测" : "Evaluations", "3"],
+                ["versions", zh ? "版本与交付" : "Releases", "4"],
+              ] as const).map(([key, label, step]) => {
+                const active = route === key || (key === "reports" && route === "issues");
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={active ? "module-tab active" : "module-tab"}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => onNavigate(key)}
+                  >
+                    <i className="tab-step" aria-hidden="true">{step}</i>
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        </div>
+      ) : null}
+      {mod === "connections" && route !== "settings" ? (
+        <div className="module-subnav">
+          <div className="module-subnav-head">
+            <nav className="module-tabs" aria-label="Connections">
+              <button
+                type="button"
+                className={route === "connections" || route === "apiKeys" ? "module-tab active" : "module-tab"}
+                aria-current={route === "connections" || route === "apiKeys" ? "page" : undefined}
+                onClick={() => onNavigate("connections")}
+              >
+                {zh ? "目标 Agent 与模型" : "Targets & Model"}
+              </button>
+              <button
+                type="button"
+                className={route === "studio" || route === "assistant" ? "module-tab active" : "module-tab"}
+                aria-current={route === "studio" || route === "assistant" ? "page" : undefined}
+                onClick={() => onNavigate("studio")}
+              >
+                {zh ? "诊断策略与 Skills" : "Policies & Skills"}
+              </button>
+            </nav>
+          </div>
+        </div>
+      ) : null}
+      {content}
+    </Suspense>
   );
-  else if (route === "settings") content = <Settings locale={locale} session={session} theme={theme} onLocale={onLocale} onTheme={onTheme} onLogout={onLogout} />;
-  else content = null;
-
-  const module = navigationModule(route);
-  return <Suspense fallback={<LoadingPanel label={copy[locale].loading} />}>
-    {module === "reports" && <div className="module-subnav"><h1>{locale === "zh" ? "评测 CI" : "Eval CI"}</h1><p className="module-description">{locale === "zh" ? "从证据链根因取证、SHA-256 冻结数据集，到 Harbor 隔离容器双盲对照与人工审批回滚。" : "From evidence-grounded findings and SHA-256 frozen datasets to isolated Harbor blind evaluations and human-approved releases."}</p><nav className="module-tabs" aria-label={locale === "zh" ? "评测 CI" : "Eval CI"}>
-      {([["reports", locale === "zh" ? "分析发现" : "Findings"], ["datasets", locale === "zh" ? "冻结数据集" : "Frozen Datasets"], ["evolution", locale === "zh" ? "对比评测" : "Evaluations"], ["versions", locale === "zh" ? "版本与交付" : "Releases"]] as const).map(([key, label]) => <button key={key} aria-current={(route === key || (key === "reports" && route === "issues")) ? "page" : undefined} onClick={() => onNavigate(key)}>{label}</button>)}
-    </nav></div>}
-    {module === "connections" && route !== "settings" && <div className="module-subnav"><nav className="module-tabs" aria-label="Connections">
-      <button aria-current={route === "connections" || route === "apiKeys" ? "page" : undefined} onClick={() => onNavigate("connections")}>{locale === "zh" ? "目标 Agent 与模型" : "Targets & Model"}</button>
-      <button aria-current={route === "studio" || route === "assistant" ? "page" : undefined} onClick={() => onNavigate("studio")}>{locale === "zh" ? "诊断策略与 Skills" : "Policies & Skills"}</button>
-    </nav></div>}
-    {content}
-  </Suspense>;
 }
 
-function PageHeader({ title }: { title: string }) {
-  return <header className="page-header"><h1>{title}</h1></header>;
-}
-
-function Settings({ locale, session, theme, onLocale, onTheme, onLogout }: { locale: Locale; session: Session; theme: Theme; onLocale: (locale: Locale) => void; onTheme: (theme: Theme) => void; onLogout: () => void }) {
+function Settings({
+  locale,
+  session,
+  theme,
+  onLocale,
+  onTheme,
+  onLogout,
+}: {
+  locale: Locale;
+  session: Session;
+  theme: Theme;
+  onLocale: (locale: Locale) => void;
+  onTheme: (theme: Theme) => void;
+  onLogout: () => void;
+}) {
   const t = copy[locale];
   return (
     <section className="page settings-page">
-      <PageHeader title={t.settingsTitle} />
-      <section className="settings-section preference-section">
-        <h2>{t.language}</h2>
-        <div className="segmented-control" role="group" aria-label={t.language}>
-          <button className={locale === "zh" ? "active" : ""} type="button" onClick={() => onLocale("zh")}>中文</button>
-          <button className={locale === "en" ? "active" : ""} type="button" onClick={() => onLocale("en")}>English</button>
-        </div>
-      </section>
-      <section className="settings-section preference-section">
-        <h2>{t.theme}</h2>
-        <div className="segmented-control" role="group" aria-label={t.theme}>
-          <button className={theme === "system" ? "active" : ""} type="button" onClick={() => onTheme("system")}>{t.themeSystem}</button>
-          <button className={theme === "light" ? "active" : ""} type="button" onClick={() => onTheme("light")}>{t.themeLight}</button>
-          <button className={theme === "dark" ? "active" : ""} type="button" onClick={() => onTheme("dark")}>{t.themeDark}</button>
-        </div>
-      </section>
-      <section className="settings-section">
-        <h2>{locale === "zh" ? "账户" : "Account"}</h2>
-        <p>{session.user?.display_name || (locale === "zh" ? "本地账户" : "Local account")}</p>
-        {session.mode === "github" ? <button className="text-button danger" type="button" onClick={onLogout}>{t.signOut}</button> : null}
-      </section>
+      <header className="page-header">
+        <h1>{t.settingsTitle}</h1>
+      </header>
+      <div className="settings-card-list">
+        <section className="settings-card">
+          <div className="settings-card-copy">
+            <h2>{t.language}</h2>
+          </div>
+          <div className="segmented-control" role="group" aria-label={t.language}>
+            <button className={locale === "zh" ? "active" : ""} type="button" onClick={() => onLocale("zh")}>中文</button>
+            <button className={locale === "en" ? "active" : ""} type="button" onClick={() => onLocale("en")}>English</button>
+          </div>
+        </section>
+        <section className="settings-card">
+          <div className="settings-card-copy">
+            <h2>{t.theme}</h2>
+          </div>
+          <div className="segmented-control" role="group" aria-label={t.theme}>
+            <button className={theme === "system" ? "active" : ""} type="button" onClick={() => onTheme("system")}>{t.themeSystem}</button>
+            <button className={theme === "light" ? "active" : ""} type="button" onClick={() => onTheme("light")}>{t.themeLight}</button>
+            <button className={theme === "dark" ? "active" : ""} type="button" onClick={() => onTheme("dark")}>{t.themeDark}</button>
+          </div>
+        </section>
+        <section className="settings-card">
+          <div className="settings-card-copy">
+            <h2>{t.account}</h2>
+            <p className="muted-text">{session.user?.display_name || (locale === "zh" ? "本地账户" : "Local account")}</p>
+          </div>
+          {session.mode === "github" ? (
+            <button className="danger-button" type="button" onClick={onLogout}>{t.signOut}</button>
+          ) : (
+            <span className="badge mono">local</span>
+          )}
+        </section>
+      </div>
     </section>
   );
 }
 
-function EmptyState({ title }: { title: string }) {
-  return <div className="empty-state"><span>{title}</span></div>;
-}
-
-function InlineNote({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "error" }) {
-  return <p className={`inline-note ${tone}`}>{children}</p>;
-}
-
 function InlineError({ message, action, onRetry }: { message: string; action: string; onRetry: () => void }) {
-  return <div className="inline-error" role="alert"><span>{message}</span><button type="button" className="text-button" onClick={onRetry}>{action}</button></div>;
+  return (
+    <div className="inline-error" role="alert">
+      <span>{message}</span>
+      <button type="button" className="ghost-button compact" onClick={onRetry}>{action}</button>
+    </div>
+  );
 }
 
 function LoadingPage({ label }: { label: string }) {
-  return <main className="loading-page"><Brand /><div className="loading-lines" aria-label={label}><i /><i /><i /></div><p>{label}</p></main>;
+  return (
+    <main className="loading-page">
+      <Brand />
+      <div className="loading-lines" aria-label={label}><i /><i /><i /></div>
+      <p className="muted-text">{label}</p>
+    </main>
+  );
 }
 
 function LoadingPanel({ label }: { label: string }) {
-  return <section className="page"><div className="loading-lines" aria-label={label}><i /><i /><i /></div></section>;
+  return (
+    <section className="page loading-panel">
+      <div className="loading-lines" aria-label={label}><i /><i /><i /></div>
+    </section>
+  );
 }
 
 function FailurePage({ title, detail, action, onRetry }: { title: string; detail: string; action: string; onRetry: () => void }) {
-  return <main className="failure-page"><Brand /><h1>{title}</h1><p>{detail}</p><button className="primary-button" type="button" onClick={onRetry}>{action}</button></main>;
+  return (
+    <main className="failure-page">
+      <Brand />
+      <h1>{title}</h1>
+      <p className="muted-text">{detail}</p>
+      <button className="primary-button" type="button" onClick={onRetry}>{action}</button>
+    </main>
+  );
 }

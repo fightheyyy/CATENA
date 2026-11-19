@@ -1,6 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import { copyText } from "./clipboard";
+import { CatenaMark, Icon } from "./Icons";
 import type { AnalysisJob, TraceDetail, TraceSpan, TraceSummary, WorkspaceData } from "./types";
+
+const SignalsWorkbench = lazy(() =>
+  import("./SignalsWorkbench").then((module) => ({ default: module.SignalsWorkbench })),
+);
 import {
   TRACE_STEP_PAGE_SIZE,
   boundedTraceSteps,
@@ -12,220 +18,335 @@ import {
   preferredTraceSpan,
   shortTraceID,
   tracesForAgentSelection,
-  traceSpanDepth,
   traceSpanAttributeString,
+  traceSpanState,
+  traceSpanTokenUsage,
   traceSpanToolName,
   traceSessionKey,
   traceSessionTitle,
   traceSummaryTitle,
+  type SemanticTraceSpan,
   type TraceFilter,
   type TraceLens,
   type TraceSpanSemanticKind,
 } from "./traceView";
 import { useAgentTraceWindow } from "./useAgentTraceWindow";
-import { TraceNarrative } from "./TraceNarrative";
 
 type Locale = "zh" | "en";
+type InspectorTab = "io" | "attributes" | "json";
 
-const traceCopy = {
+const copy = {
   zh: {
-    title: "经历",
-    body: "从用户请求开始，顺着模型、工具和分支看完整执行过程。",
+    title: "Traces",
     recent: "最近 100 条",
-    agentRecent: "所选 Agent · 最近 30 天",
-    agentLoading: "正在读取这个 Agent 的 Trace",
-    agentLoadFailed: "无法读取这个 Agent 的 Trace",
-    search: "搜索 Trace、Agent 或模型",
-    agentFilter: "Agent 筛选",
+    agentRecent: "最近 30 天",
+    agentLoading: "正在读取 Trace…",
+    agentLoadFailed: "无法读取该 Agent 的 Trace",
+    search: "搜索 Trace ID、请求、Agent 或模型…",
+    agentFilter: "目标 Agent",
     allAgents: "全部 Agent",
     all: "全部",
-    errorsOnly: "错误",
+    errorsOnly: "仅错误",
     multiStep: "多步骤",
-    sessions: "Session",
-    traces: "Trace",
+    sessions: "Sessions",
+    traces: "Traces",
     ungroupedSession: "未归组 Session",
-    ungroupedHint: "这些 Trace 没有导出 Session 标识",
-    hierarchy: "证据层级",
-    agentLevel: "AGENT",
-    sessionLevel: "SESSION",
-    traceLevel: "TRACE",
-    spanLevel: "SPAN",
-    spans: "Span",
+    spans: "Spans",
     errors: "错误",
     duration: "耗时",
     noMatch: "没有匹配的 Trace",
-    choose: "选择一条 Trace 查看完整执行链",
-    loading: "正在读取执行证据",
+    choose: "选择左侧 Trace 查看瀑布流与证据",
+    loading: "正在读取 Trace 瀑布流…",
     retry: "重试",
     detailFailed: "Trace 详情读取失败",
     traceUnavailable: "Trace 存储尚未配置",
-    traceUnavailableBody: "为 CATENA Server 配置 ClickHouse 后，即可直接接收和查询 OTLP Trace。",
+    traceUnavailableBody: "为后端配置 ClickHouse 后即可直接接收和查询 OTLP Trace。",
     noTraces: "等待第一条 Trace",
-    noTracesBody: "前往「连接」复制 Agent 专属配置，开始上传 Trace。",
+    noTracesBody: "前往「接入与策略」生成目标 Agent 密钥并配置 OTLP/HTTP Exporter。",
     endpoint: "OTLP Endpoint",
-    execution: "Agent 执行链",
-    selectSpan: "默认折叠 Runtime 内部噪声，选择一步查看证据",
-    agentLens: "关键链路",
-    narrativeLens: "执行过程",
-    toolsLens: "工具",
+    analyzeCta: "分析这条 Trace",
+    analyzing: "正在发起分析…",
+    criticalLens: "关键链路",
+    toolsLens: "工具调用",
     errorsLens: "错误",
     rawLens: "原始 Span",
-    turns: "Turn",
-    models: "模型调用",
-    tools: "工具与产物",
-    checks: "验证",
-    events: "分支与事件",
-    rawSpans: "原始 Span",
-    folded: "条 Runtime 内部 Span 已折叠",
-    rawHint: "原始 OTel 视图用于排障，并按批次加载，避免超大 Trace 卡住浏览器。",
-    noAgentSteps: "这条 Trace 没有导出可识别的 Agent、模型、工具或错误边界。你仍可查看原始 Span。",
-    noTools: "这条 Trace 没有导出可识别的工具调用。",
-    noErrors: "这条 Trace 没有错误 Span。",
-    showMore: "继续显示 200 条",
-    remaining: "条尚未显示",
-    kinds: { run: "RUN", turn: "TURN", model: "MODEL", tool: "TOOL", artifact: "ARTIFACT", subagent: "SUBAGENT", retry: "RETRY", compact: "COMPACT", check: "CHECK", error: "ERROR", internal: "OTEL" },
+    folded: "条内部 Span 已折叠",
+    noAgentSteps: "没有可识别的语义 Span，可切换至「原始 Span」查看完整数据。",
+    noTools: "该 Trace 没有工具调用 Span。",
+    noErrors: "该 Trace 没有错误 Span。",
+    showMore: "再加载 200 条",
+    remaining: "条未显示",
+    kinds: {
+      run: "RUN",
+      turn: "TURN",
+      model: "MODEL",
+      tool: "TOOL",
+      artifact: "FILE",
+      subagent: "SUBAGENT",
+      retry: "RETRY",
+      compact: "COMPACT",
+      check: "CHECK",
+      error: "ERROR",
+      internal: "OTEL",
+    },
+    inspectorIO: "输入 / 输出",
+    inspectorAttrs: "属性与指标",
+    inspectorJson: "原始 JSON",
     input: "输入",
     output: "输出",
-    attributes: "属性",
-    rawData: "原始数据",
-    hiddenContext: "条系统、工具或注入上下文已折叠",
+    copy: "复制",
+    copied: "已复制",
+    expand: "展开全部",
+    collapse: "收起",
+    hiddenContext: "条注入上下文已折叠",
     hiddenFields: "个次要字段已折叠",
-    truncatedEvidence: "结构化证据在导出时被截断，未上传的内容无法恢复。",
-    roles: { user: "用户", assistant: "Agent", system: "系统", tool: "工具" },
-    noEvidence: "这个 Span 没有导出输入或输出证据。",
-    metadataOnly: "Runtime 只导出了工具名与状态，没有输入或输出正文。",
-    modelMetadataOnly: "XiaoBaOS 只上传了模型调用的耗时、Token 和状态；对话正文请看所属 Turn。",
+    truncatedEvidence: "证据在导出时已被截断。",
+    roles: { user: "USER", assistant: "ASSISTANT", system: "SYSTEM", tool: "TOOL" },
+    noEvidence: "该 Span 未导出输入或输出正文。",
+    metadataOnly: "Runtime 仅导出了工具名与状态，未上传正文。",
+    modelMetadataOnly: "仅导出了模型耗时与 Token，对话正文请看所属 Turn。",
+    statusOk: "OK",
+    statusError: "ERROR",
+    statusAborted: "ABORTED",
+    statusIncomplete: "INCOMPLETE",
+    backToList: "返回 Trace 列表",
+    selectSpanHint: "点击瀑布流中的任意 Span 查看证据详情",
+    spanId: "Span ID",
+    parentSpanId: "Parent Span",
+    service: "Service",
+    scope: "Scope",
+    model: "Model",
+    tokens: "Tokens",
+    startTime: "开始时间",
+    endTime: "结束时间",
+    rawAttributes: "Span Attributes",
+    resourceAttributes: "Resource Attributes",
+    noAttributes: "无附加诊断属性",
     runSummary: "测试摘要",
     caseLabel: "Case",
     runLabel: "Run",
-    checkPassed: "通过",
-    checkFailed: "未通过",
-    checkRules: { contains_any: "至少包含一项", contains_all: "必须全部包含", excludes: "不得包含" },
-    statusOk: "成功",
-    statusError: "失败",
-    statusAborted: "已中止",
-    statusIncomplete: "未完成",
-    backToList: "返回 Trace 列表",
+    turns: "Turns",
+    checks: "Checks",
+    checkPassed: "PASS",
+    checkFailed: "FAIL",
+    checkRules: { contains_any: "包含任意", contains_all: "全部包含", excludes: "排除" },
   },
   en: {
-    title: "History",
-    body: "Start with the request, then follow every model call, tool, and branch.",
+    title: "Traces",
     recent: "Latest 100",
-    agentRecent: "Selected Agent · last 30 days",
-    agentLoading: "Loading this Agent's Traces",
-    agentLoadFailed: "Could not load this Agent's Traces",
-    search: "Search Trace, Agent, or model",
-    agentFilter: "Agent filter",
+    agentRecent: "Last 30d",
+    agentLoading: "Loading traces…",
+    agentLoadFailed: "Failed to load traces for this Agent",
+    search: "Search trace ID, prompt, Agent, or model…",
+    agentFilter: "Target Agent",
     allAgents: "All Agents",
     all: "All",
-    errorsOnly: "Errors",
+    errorsOnly: "Errors only",
     multiStep: "Multi-step",
     sessions: "Sessions",
     traces: "Traces",
     ungroupedSession: "Ungrouped Session",
-    ungroupedHint: "These Traces exported no Session identity",
-    hierarchy: "Evidence hierarchy",
-    agentLevel: "AGENT",
-    sessionLevel: "SESSION",
-    traceLevel: "TRACE",
-    spanLevel: "SPAN",
     spans: "Spans",
     errors: "Errors",
     duration: "Duration",
-    noMatch: "No matching Traces",
-    choose: "Select a Trace to inspect its execution chain",
-    loading: "Reading execution evidence",
+    noMatch: "No matching traces",
+    choose: "Select a trace to inspect its waterfall and span evidence",
+    loading: "Loading trace waterfall…",
     retry: "Retry",
-    detailFailed: "Could not read Trace detail",
-    traceUnavailable: "Trace storage is not configured",
-    traceUnavailableBody: "Configure ClickHouse for CATENA Server to receive and query OTLP Traces directly.",
+    detailFailed: "Failed to load trace detail",
+    traceUnavailable: "Trace storage not configured",
+    traceUnavailableBody: "Configure ClickHouse to ingest and query OTLP traces directly.",
     noTraces: "Waiting for the first Trace",
-    noTracesBody: "Open Connections to copy your Agent configuration and start uploading Traces.",
+    noTracesBody: "Open Connections to generate an Agent key and configure your OTLP/HTTP exporter.",
     endpoint: "OTLP Endpoint",
-    execution: "Agent execution chain",
-    selectSpan: "Runtime internals are folded by default. Select a step to inspect evidence.",
-    agentLens: "Critical path",
-    narrativeLens: "Execution",
-    toolsLens: "Tools",
+    analyzeCta: "Analyze Trace",
+    analyzing: "Starting analysis…",
+    criticalLens: "Critical path",
+    toolsLens: "Tool calls",
     errorsLens: "Errors",
     rawLens: "Raw Spans",
-    turns: "Turns",
-    models: "Model calls",
-    tools: "Tools & artifacts",
-    checks: "Checks",
-    events: "Branches & events",
-    rawSpans: "Raw Spans",
-    folded: "Runtime-internal Spans folded",
-    rawHint: "The raw OTel view loads in bounded batches so a large Trace cannot freeze the browser.",
-    noAgentSteps: "This Trace exported no recognizable Agent, model, tool, or error boundary. Raw Spans remain available.",
-    noTools: "This Trace exported no recognizable tool calls.",
-    noErrors: "This Trace contains no error Spans.",
-    showMore: "Show 200 more",
-    remaining: "not shown",
-    kinds: { run: "RUN", turn: "TURN", model: "MODEL", tool: "TOOL", artifact: "ARTIFACT", subagent: "SUBAGENT", retry: "RETRY", compact: "COMPACT", check: "CHECK", error: "ERROR", internal: "OTEL" },
+    folded: "internal spans folded",
+    noAgentSteps: "No semantic agent spans detected. Switch to Raw Spans for all OTel spans.",
+    noTools: "No tool call spans in this trace.",
+    noErrors: "No error spans in this trace.",
+    showMore: "Load 200 more",
+    remaining: "more spans",
+    kinds: {
+      run: "RUN",
+      turn: "TURN",
+      model: "MODEL",
+      tool: "TOOL",
+      artifact: "FILE",
+      subagent: "SUBAGENT",
+      retry: "RETRY",
+      compact: "COMPACT",
+      check: "CHECK",
+      error: "ERROR",
+      internal: "OTEL",
+    },
+    inspectorIO: "Input / Output",
+    inspectorAttrs: "Attributes & Metrics",
+    inspectorJson: "Raw JSON",
     input: "Input",
     output: "Output",
-    attributes: "Attributes",
-    rawData: "Raw data",
-    hiddenContext: "system, tool, or injected context items folded",
+    copy: "Copy",
+    copied: "Copied",
+    expand: "Expand",
+    collapse: "Collapse",
+    hiddenContext: "injected context items folded",
     hiddenFields: "secondary fields folded",
-    truncatedEvidence: "Structured evidence was truncated during export; content that was not uploaded cannot be recovered.",
-    roles: { user: "User", assistant: "Agent", system: "System", tool: "Tool" },
-    noEvidence: "This Span exported no input or output evidence.",
-    metadataOnly: "The Runtime exported the tool name and status, but no input or output content.",
-    modelMetadataOnly: "XiaoBaOS exported model duration, token usage, and status only. Read the owning Turn for the conversation.",
-    runSummary: "Test summary",
+    truncatedEvidence: "Evidence was truncated during export.",
+    roles: { user: "USER", assistant: "ASSISTANT", system: "SYSTEM", tool: "TOOL" },
+    noEvidence: "No input or output payload exported for this span.",
+    metadataOnly: "Runtime exported tool metadata and status only.",
+    modelMetadataOnly: "Only model timing and token usage were exported; inspect the parent Turn for conversation.",
+    statusOk: "OK",
+    statusError: "ERROR",
+    statusAborted: "ABORTED",
+    statusIncomplete: "INCOMPLETE",
+    backToList: "Back to Trace list",
+    selectSpanHint: "Select a span in the waterfall to inspect evidence",
+    spanId: "Span ID",
+    parentSpanId: "Parent Span",
+    service: "Service",
+    scope: "Scope",
+    model: "Model",
+    tokens: "Tokens",
+    startTime: "Start",
+    endTime: "End",
+    rawAttributes: "Span Attributes",
+    resourceAttributes: "Resource Attributes",
+    noAttributes: "No diagnostic attributes",
+    runSummary: "Simulation summary",
     caseLabel: "Case",
     runLabel: "Run",
-    checkPassed: "Passed",
-    checkFailed: "Failed",
+    turns: "Turns",
+    checks: "Checks",
+    checkPassed: "PASS",
+    checkFailed: "FAIL",
     checkRules: { contains_any: "Contains any", contains_all: "Contains all", excludes: "Excludes" },
-    statusOk: "Success",
-    statusError: "Failed",
-    statusAborted: "Aborted",
-    statusIncomplete: "Incomplete",
-    backToList: "Back to Trace list",
   },
 } as const;
+
+type WaterfallRow = {
+  span: TraceSpan;
+  kind: TraceSpanSemanticKind;
+  depth: number;
+  hasChildren: boolean;
+  childCount: number;
+};
+
+function buildWaterfallRows(
+  steps: SemanticTraceSpan[],
+  allSpansByID: Map<string, TraceSpan>,
+  collapsedIDs: Set<string>,
+): WaterfallRow[] {
+  const includedByID = new Map<string, SemanticTraceSpan>();
+  const orderByID = new Map<string, number>();
+  steps.forEach((step, index) => {
+    includedByID.set(step.span.span_id, step);
+    orderByID.set(step.span.span_id, index);
+  });
+
+  const childrenMap = new Map<string, SemanticTraceSpan[]>();
+  const roots: SemanticTraceSpan[] = [];
+
+  for (const step of steps) {
+    let parentID = step.span.parent_span_id;
+    let visibleParentID = "";
+    const visited = new Set<string>();
+    while (parentID && !visited.has(parentID)) {
+      visited.add(parentID);
+      if (includedByID.has(parentID)) {
+        visibleParentID = parentID;
+        break;
+      }
+      parentID = allSpansByID.get(parentID)?.parent_span_id;
+    }
+    if (visibleParentID) {
+      const bucket = childrenMap.get(visibleParentID);
+      if (bucket) bucket.push(step);
+      else childrenMap.set(visibleParentID, [step]);
+    } else {
+      roots.push(step);
+    }
+  }
+
+  const compare = (a: SemanticTraceSpan, b: SemanticTraceSpan) => {
+    const t = a.span.start_time.localeCompare(b.span.start_time);
+    if (t !== 0) return t;
+    return (orderByID.get(a.span.span_id) ?? 0) - (orderByID.get(b.span.span_id) ?? 0);
+  };
+
+  const rows: WaterfallRow[] = [];
+  const walk = (nodes: SemanticTraceSpan[], depth: number) => {
+    nodes.sort(compare);
+    for (const node of nodes) {
+      const children = childrenMap.get(node.span.span_id) ?? [];
+      rows.push({
+        span: node.span,
+        kind: node.kind,
+        depth,
+        hasChildren: children.length > 0,
+        childCount: children.length,
+      });
+      if (children.length > 0 && !collapsedIDs.has(node.span.span_id)) {
+        walk(children, Math.min(depth + 1, 7));
+      }
+    }
+  };
+  walk(roots, 0);
+  return rows;
+}
 
 export function TraceExplorer({
   locale,
   workspace,
   initialAgentID,
   initialTraceID,
+  initialView = "traces",
   onSelectTrace,
   onAnalysisStarted,
+  onSwitchView,
+  onOpenJobByID,
   refreshVersion,
-  navigation,
 }: {
   locale: Locale;
   workspace: WorkspaceData;
   initialAgentID?: string;
   initialTraceID?: string;
+  initialView?: "traces" | "signals";
   onSelectTrace: (agentID: string, traceID?: string) => void;
   onAnalysisStarted: (job: AnalysisJob) => void;
+  onSwitchView?: (view: "traces" | "signals", agentID: string) => void;
+  onOpenJobByID?: (jobID: string) => void;
   refreshVersion: string;
-  navigation?: React.ReactNode;
 }) {
-  const t = traceCopy[locale];
+  const t = copy[locale];
+  const [view, setView] = useState<"traces" | "signals">(initialView);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<TraceFilter>("all");
   const [agentID, setAgentID] = useState(initialAgentID ?? "");
-  const [selectedTraceID, setSelectedTraceID] = useState(initialTraceID || (initialAgentID ? "" : workspace.traces[0]?.trace_id) || "");
+  const [selectedTraceID, setSelectedTraceID] = useState(
+    initialTraceID || (initialAgentID ? "" : workspace.traces[0]?.trace_id) || "",
+  );
   const [detail, setDetail] = useState<TraceDetail | null>(null);
   const [detailError, setDetailError] = useState("");
   const [detailLoading, setDetailLoading] = useState(false);
   const [selectedSpanID, setSelectedSpanID] = useState("");
   const [detailRequestVersion, setDetailRequestVersion] = useState(0);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(Boolean(initialTraceID));
-  const [expandedSessionKey, setExpandedSessionKey] = useState(
-    workspace.traces[0] ? traceSessionKey(workspace.traces[0], initialAgentID) : "",
-  );
+  const [collapsedSessions, setCollapsedSessions] = useState<Set<string>>(() => new Set());
+
   const agentWindow = useAgentTraceWindow(agentID, 500, workspace.agents);
   const sourceTraces = useMemo(
     () => tracesForAgentSelection(workspace.traces, agentID, agentWindow.traces),
     [agentID, agentWindow.traces, workspace.traces],
   );
+
+  useEffect(() => {
+    setView(initialView);
+  }, [initialView]);
 
   useEffect(() => {
     setAgentID(initialAgentID || "");
@@ -245,6 +366,10 @@ export function TraceExplorer({
     () => new Map(workspace.agents.map((agent) => [agent.agent_id, agent.display_name])),
     [workspace.agents],
   );
+  const totalErrors = useMemo(
+    () => sourceTraces.reduce((acc, item) => acc + (item.error_count > 0 ? 1 : 0), 0),
+    [sourceTraces],
+  );
 
   useEffect(() => {
     if (initialTraceID && selectedTraceID === initialTraceID) return;
@@ -261,11 +386,23 @@ export function TraceExplorer({
 
   useEffect(() => {
     const selected = filteredTraces.find((trace) => trace.trace_id === selectedTraceID);
-    if (selected) setExpandedSessionKey(traceSessionKey(selected, agentID));
+    if (!selected) return;
+    const key = traceSessionKey(selected, agentID);
+    setCollapsedSessions((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
   }, [agentID, filteredTraces, selectedTraceID]);
 
   useEffect(() => {
-    if (!selectedTraceID) { setDetail(null); setDetailLoading(false); setDetailError(""); return; }
+    if (view !== "traces" || !selectedTraceID) {
+      setDetail(null);
+      setDetailLoading(false);
+      setDetailError("");
+      return;
+    }
     let active = true;
     const controller = new AbortController();
     setDetailError("");
@@ -274,14 +411,9 @@ export function TraceExplorer({
       if (!active) return;
       setDetail(nextDetail);
       const firstUsefulSpan = preferredTraceSpan(buildTraceSemanticView(nextDetail.spans));
-      setSelectedSpanID(firstUsefulSpan?.span_id ?? "");
+      setSelectedSpanID(firstUsefulSpan?.span_id ?? nextDetail.spans[0]?.span_id ?? "");
       const detailShell = document.getElementById("selected-trace-detail");
       if (detailShell) detailShell.scrollTop = 0;
-      if (window.matchMedia("(max-width: 720px)").matches) {
-        window.requestAnimationFrame(() => {
-          detailShell?.scrollIntoView({ block: "start" });
-        });
-      }
     }).catch((cause) => {
       if (!active) return;
       setDetail(null);
@@ -289,69 +421,173 @@ export function TraceExplorer({
     }).finally(() => {
       if (active) setDetailLoading(false);
     });
-    return () => { active = false; controller.abort(); };
-  }, [selectedTraceID, detailRequestVersion, t.detailFailed, refreshVersion]);
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [view, selectedTraceID, detailRequestVersion, t.detailFailed, refreshVersion]);
+
+  const switchView = (nextView: "traces" | "signals") => {
+    setView(nextView);
+    onSwitchView?.(nextView, agentID);
+  };
+
+  const toggleSession = (key: string) => {
+    setCollapsedSessions((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const isEmpty = !workspace.traceAvailable || (workspace.traces.length === 0 && !agentID && !initialTraceID);
 
   return (
-    <section className="page trace-page">
-      <header className="trace-page-header">
-        <h1>{t.title}</h1>
-        <span>{agentID ? t.agentRecent : t.recent}</span>
+    <section className="trace-workbench">
+      <header className="trace-toolbar">
+        <div className="trace-toolbar-left">
+          <h1 className="sr-only">{view === "signals" ? (locale === "zh" ? "故障信号" : "Signals") : t.title}</h1>
+          <div className="mode-switch" role="tablist" aria-label={t.title}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "traces"}
+              className={view === "traces" ? "mode-tab active" : "mode-tab"}
+              onClick={() => switchView("traces")}
+            >
+              <Icon name="activity" />
+              <span>Traces</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "signals"}
+              className={view === "signals" ? "mode-tab active" : "mode-tab"}
+              onClick={() => switchView("signals")}
+            >
+              <Icon name="alert" />
+              <span>{locale === "zh" ? "故障信号" : "Signals"}</span>
+              {totalErrors > 0 ? <span className="mode-count mono">{totalErrors}</span> : null}
+            </button>
+          </div>
+          <label className="toolbar-select">
+            <span className="sr-only">{t.agentFilter}</span>
+            <select
+              aria-label={t.agentFilter}
+              value={agentID}
+              onChange={(event) => {
+                setAgentID(event.target.value);
+                setMobileDetailOpen(false);
+                if (view === "signals") {
+                  onSwitchView?.("signals", event.target.value);
+                } else {
+                  onSelectTrace(event.target.value);
+                }
+              }}
+            >
+              <option value="">{t.allAgents}</option>
+              {workspace.agents.map((agent) => (
+                <option value={agent.agent_id} key={agent.agent_id}>{agent.display_name}</option>
+              ))}
+            </select>
+          </label>
+          {view === "traces" ? (
+            <div className="pill-group" role="group" aria-label={t.title}>
+              {([
+                ["all", t.all],
+                ["errors", t.errorsOnly],
+                ["multi", t.multiStep],
+              ] as Array<[TraceFilter, string]>).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={filter === value ? "pill-btn active" : "pill-btn"}
+                  aria-pressed={filter === value}
+                  onClick={() => setFilter(value)}
+                >
+                  {value === "errors" ? <i className="status-dot error" aria-hidden="true" /> : null}
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+        <div className="trace-toolbar-right">
+          <label className="toolbar-search">
+            <Icon name="search" />
+            <span className="sr-only">{t.search}</span>
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={view === "signals" ? (locale === "zh" ? "搜索信号、规则、工具或报错…" : "Search signal, rule, or tool…") : t.search}
+            />
+            {query ? (
+              <button type="button" className="search-clear" aria-label="Clear" onClick={() => setQuery("")}>
+                <Icon name="close" />
+              </button>
+            ) : null}
+          </label>
+          <div className="toolbar-metrics">
+            <span className="metric-pill">
+              <strong className="mono">{filteredTraces.length}</strong>
+              <span>{t.traces}</span>
+            </span>
+            <span className={totalErrors > 0 ? "metric-pill error" : "metric-pill"}>
+              <strong className="mono">{totalErrors}</strong>
+              <span>{t.errors}</span>
+            </span>
+          </div>
+        </div>
       </header>
-      {navigation}
-      {!workspace.traceAvailable ? (
-        <TraceConnectState title={t.traceUnavailable} body={t.traceUnavailableBody} endpointLabel={t.endpoint} />
-      ) : workspace.traces.length === 0 && !agentID && !initialTraceID ? (
-        <TraceConnectState title={t.noTraces} body={t.noTracesBody} endpointLabel={t.endpoint} />
+
+      {view === "signals" ? (
+        <Suspense
+          fallback={
+            <div className="pane-loading" role="status">
+              <div className="loading-lines"><i /><i /><i /></div>
+            </div>
+          }
+        >
+          <SignalsWorkbench
+            locale={locale}
+            workspace={workspace}
+            agentID={agentID}
+            query={query}
+            refreshVersion={refreshVersion}
+            onOpenTrace={(traceID, targetAgentID) => onSelectTrace(targetAgentID ?? agentID, traceID)}
+            onAnalysisStarted={onAnalysisStarted}
+            onOpenJobByID={onOpenJobByID}
+          />
+        </Suspense>
+      ) : isEmpty ? (
+        <TraceConnectState
+          title={!workspace.traceAvailable ? t.traceUnavailable : t.noTraces}
+          body={!workspace.traceAvailable ? t.traceUnavailableBody : t.noTracesBody}
+          endpointLabel={t.endpoint}
+        />
       ) : (
         <div className={mobileDetailOpen ? "trace-browser detail-open" : "trace-browser"}>
           <aside className="trace-index" aria-label={t.title}>
-            <div className="trace-index-tools">
-              <label className="trace-agent-filter">
-                <span>{t.agentFilter}</span>
-                <select value={agentID} onChange={(event) => {
-                  setAgentID(event.target.value);
-                  setMobileDetailOpen(false);
-                  onSelectTrace(event.target.value);
-                }}>
-                  <option value="">{t.allAgents}</option>
-                  {workspace.agents.map((agent) => <option value={agent.agent_id} key={agent.agent_id}>{agent.display_name}</option>)}
-                </select>
-              </label>
-              <label className="trace-search">
-                <span className="sr-only">{t.search}</span>
-                <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.search} />
-              </label>
-              <div className="trace-filter-row">
-                {([
-                  ["all", t.all],
-                  ["errors", t.errorsOnly],
-                  ["multi", t.multiStep],
-                ] as Array<[TraceFilter, string]>).map(([value, label]) => (
-                  <button
-                    className={filter === value ? "trace-filter active" : "trace-filter"}
-                    key={value}
-                    type="button"
-                    aria-pressed={filter === value}
-                    onClick={() => setFilter(value)}
-                  >{label}</button>
-                ))}
-                <span className="trace-result-count">
-                  {agentWindow.loading ? "…" : agentWindow.error ? "!" : `${sessionGroups.length} ${t.sessions} · ${filteredTraces.length} ${t.traces}`}
-                </span>
-              </div>
+            <div className="trace-index-subbar">
+              <span>{agentID ? t.agentRecent : t.recent}</span>
+              <span className="mono">
+                {agentWindow.loading ? "…" : `${sessionGroups.length} ${t.sessions}`}
+              </span>
             </div>
             <div className="trace-index-list">
-              {agentWindow.loading ? <div className="trace-list-empty" role="status">{t.agentLoading}</div> : null}
+              {agentWindow.loading ? <div className="pane-empty" role="status">{t.agentLoading}</div> : null}
               {!agentWindow.loading && agentWindow.error ? (
-                <div className="trace-list-empty trace-list-error" role="alert">
+                <div className="pane-empty error" role="alert">
                   <span>{t.agentLoadFailed}</span>
-                  <button className="text-button" type="button" onClick={agentWindow.retry}>{t.retry}</button>
+                  <button className="ghost-button compact" type="button" onClick={agentWindow.retry}>{t.retry}</button>
                 </div>
               ) : null}
-              {!agentWindow.loading && !agentWindow.error && filteredTraces.length === 0 ? <div className="trace-list-empty">{t.noMatch}</div> : null}
+              {!agentWindow.loading && !agentWindow.error && filteredTraces.length === 0 ? (
+                <div className="pane-empty">{t.noMatch}</div>
+              ) : null}
               {!agentWindow.loading && !agentWindow.error ? sessionGroups.map((group, groupIndex) => {
-                const expanded = expandedSessionKey === group.key;
+                const expanded = !collapsedSessions.has(group.key);
                 const groupAgentName = agentNames.get(group.agentID) || group.agentID;
                 const sessionIdentity = group.sessionID ? shortTraceID(group.sessionID) : t.ungroupedSession;
                 const sessionTitle = traceSessionTitle(group);
@@ -363,114 +599,106 @@ export function TraceExplorer({
                       type="button"
                       aria-expanded={expanded}
                       aria-controls={tracePanelID}
-                      onClick={() => {
-                        const nextExpanded = !expanded;
-                        setExpandedSessionKey(nextExpanded ? group.key : "");
-                        if (nextExpanded && !group.traces.some((trace) => trace.trace_id === selectedTraceID)) {
-                          setSelectedTraceID(group.traces[0].trace_id);
-                          onSelectTrace(agentID, group.traces[0].trace_id);
-                        }
-                      }}
+                      onClick={() => toggleSession(group.key)}
                     >
-                      <span className="trace-session-identity">
-                        <span className="trace-session-kicker">
-                          <em>{t.sessionLevel}</em>
-                          {groupAgentName || sessionTitle ? <small>{[groupAgentName, sessionTitle ? sessionIdentity : ""].filter(Boolean).join(" · ")}</small> : null}
+                      <Icon name={expanded ? "chevronDown" : "chevronRight"} className="session-chevron" />
+                      <span className="trace-session-meta">
+                        <span className="trace-session-top">
+                          {groupAgentName ? <span className="agent-chip">{groupAgentName}</span> : null}
+                          <span className="mono session-id">{sessionIdentity}</span>
                         </span>
-                        <strong>{sessionTitle || sessionIdentity}</strong>
+                        <strong className="trace-session-title">{sessionTitle || sessionIdentity}</strong>
                       </span>
-                      <span className="trace-session-facts">
-                        <span>{group.traces.length} {t.traces}</span>
-                        <span>{group.spanCount} {t.spans}</span>
-                        <TraceTime value={group.endedAt} locale={locale} />
-                        <i aria-hidden="true">⌄</i>
+                      <span className="trace-session-right">
+                        {group.errorCount > 0 ? <i className="status-dot error" /> : null}
+                        <span className="mono">{group.traces.length}</span>
+                        <RelativeTime value={group.endedAt} locale={locale} />
                       </span>
                     </button>
-                    {!group.sessionID && expanded ? <p className="trace-session-hint">{t.ungroupedHint}</p> : null}
-                    {expanded ? <div className="trace-session-traces" id={tracePanelID}>{group.traces.map((trace) => (
-                      <TraceIndexRow
-                        key={trace.trace_id}
-                        trace={trace}
-                        locale={locale}
-                        selected={selectedTraceID === trace.trace_id}
-                        labels={t}
-                        onSelect={() => {
-                          setSelectedTraceID(trace.trace_id);
-                          setMobileDetailOpen(true);
-                          onSelectTrace(agentID, trace.trace_id);
-                        }}
-                      />
-                    ))}</div> : null}
+                    {expanded ? (
+                      <div className="trace-session-traces" id={tracePanelID}>
+                        {group.traces.map((trace) => {
+                          const selected = selectedTraceID === trace.trace_id;
+                          return (
+                            <button
+                              key={trace.trace_id}
+                              type="button"
+                              className={selected ? "trace-index-row selected" : "trace-index-row"}
+                              aria-current={selected ? "true" : undefined}
+                              onClick={() => {
+                                setSelectedTraceID(trace.trace_id);
+                                setMobileDetailOpen(true);
+                                onSelectTrace(agentID, trace.trace_id);
+                              }}
+                            >
+                              <div className="trace-row-top">
+                                <i
+                                  className={trace.error_count > 0 ? "status-dot error" : "status-dot ok"}
+                                  aria-label={trace.error_count > 0 ? t.statusError : t.statusOk}
+                                />
+                                <strong className="trace-row-title">{traceSummaryTitle(trace, locale)}</strong>
+                              </div>
+                              <div className="trace-row-bottom">
+                                <span className="trace-row-agent">{agentNames.get(trace.agent_id || "") || trace.service_name}</span>
+                                <span className="trace-row-metrics mono">
+                                  <span>{trace.span_count}sp</span>
+                                  {trace.error_count > 0 ? <span className="err-count">{trace.error_count}err</span> : null}
+                                  <span>{formatDuration(trace.duration_ms)}</span>
+                                  <RelativeTime value={trace.end_time} locale={locale} />
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
                   </section>
                 );
               }) : null}
             </div>
           </aside>
-          <main className="trace-detail-shell" id="selected-trace-detail">
-            {mobileDetailOpen && (!detail || detailLoading) ? <button className="trace-back-button" type="button" onClick={() => setMobileDetailOpen(false)}>{t.backToList}</button> : null}
+
+          <div className="trace-detail-shell" id="selected-trace-detail">
+            {mobileDetailOpen && (!detail || detailLoading) ? (
+              <div className="mobile-detail-bar">
+                <button className="trace-back-button" type="button" onClick={() => setMobileDetailOpen(false)}>
+                  <Icon name="chevronRight" className="flip-x" />
+                  <span>{t.backToList}</span>
+                </button>
+              </div>
+            ) : null}
             {detailLoading ? <TraceDetailLoading label={t.loading} /> : null}
             {!detailLoading && detailError ? (
-              <div className="trace-detail-state" role="alert"><p>{detailError}</p><button className="text-button" type="button" onClick={() => setDetailRequestVersion((value) => value + 1)}>{t.retry}</button></div>
+              <div className="pane-empty error" role="alert">
+                <p>{detailError}</p>
+                <button className="secondary-button compact" type="button" onClick={() => setDetailRequestVersion((v) => v + 1)}>
+                  {t.retry}
+                </button>
+              </div>
             ) : null}
-            {!detailLoading && !detailError && !detail ? <div className="trace-detail-state"><p>{t.choose}</p></div> : null}
+            {!detailLoading && !detailError && !detail ? (
+              <div className="pane-empty"><p>{t.choose}</p></div>
+            ) : null}
             {!detailLoading && detail ? (
-              <TraceDetailWorkspace
+              <TraceDetailWorkbench
                 key={detail.summary.trace_id}
                 detail={detail}
                 locale={locale}
                 selectedSpanID={selectedSpanID}
                 onSelectSpan={setSelectedSpanID}
                 onAnalysisStarted={onAnalysisStarted}
-                onBack={() => {
-                  setMobileDetailOpen(false);
-                  window.requestAnimationFrame(() => {
-                    document.querySelector<HTMLElement>(".trace-index")?.scrollIntoView({ block: "start" });
-                  });
-                }}
-                agentName={agentNames.get(detail.summary.agent_id || agentID) || detail.summary.agent_id || agentNames.get(agentID) || agentID}
+                onBack={() => setMobileDetailOpen(false)}
+                agentName={agentNames.get(detail.summary.agent_id || agentID) || detail.summary.agent_id || agentNames.get(agentID) || detail.summary.service_name}
               />
             ) : null}
-          </main>
+          </div>
         </div>
       )}
     </section>
   );
 }
 
-function TraceIndexRow({
-  trace,
-  locale,
-  selected,
-  labels,
-  onSelect,
-}: {
-  trace: TraceSummary;
-  locale: Locale;
-  selected: boolean;
-  labels: (typeof traceCopy)[Locale];
-  onSelect: () => void;
-}) {
-  return (
-    <button className={selected ? "trace-index-row selected" : "trace-index-row"} type="button" aria-current={selected ? "true" : undefined} onClick={onSelect}>
-      <span className="trace-index-heading">
-        <span className="trace-index-title">
-          <em>{labels.traceLevel} · {shortTraceID(trace.trace_id)}</em>
-          <strong>{traceSummaryTitle(trace, locale)}</strong>
-        </span>
-        <i className={trace.error_count > 0 ? "trace-state-dot error" : "trace-state-dot"} aria-label={trace.error_count > 0 ? labels.statusError : labels.statusOk} />
-      </span>
-      <span className="trace-index-source">{trace.service_name}{trace.model ? ` / ${trace.model}` : ""}</span>
-      <span className="trace-index-facts">
-        <span>{trace.span_count} {labels.spans}</span>
-        {trace.error_count > 0 ? <span className="trace-error-fact">{trace.error_count} {labels.errors}</span> : null}
-        <span>{formatDuration(trace.duration_ms)}</span>
-        <TraceTime value={trace.end_time} locale={locale} />
-      </span>
-    </button>
-  );
-}
-
-function TraceDetailWorkspace({
+function TraceDetailWorkbench({
   detail,
   locale,
   selectedSpanID,
@@ -487,158 +715,691 @@ function TraceDetailWorkspace({
   onAnalysisStarted: (job: AnalysisJob) => void;
   agentName: string;
 }) {
-  const t = traceCopy[locale];
+  const t = copy[locale];
+  const [lens, setLens] = useState<TraceLens>("agent");
+  const [stepLimit, setStepLimit] = useState(TRACE_STEP_PAGE_SIZE);
+  const [collapsedSpans, setCollapsedSpans] = useState<Set<string>>(() => new Set());
   const [investigating, setInvestigating] = useState(false);
   const [investigationError, setInvestigationError] = useState("");
+  const [copiedTraceID, setCopiedTraceID] = useState(false);
   const investigationKey = useRef("");
+
   const spansByID = useMemo(() => new Map(detail.spans.map((span) => [span.span_id, span])), [detail.spans]);
   const semanticView = useMemo(() => buildTraceSemanticView(detail.spans), [detail.spans]);
-  const hasCanonicalNarrative = semanticView.canonicalNodeCount > 0;
-  const [lens, setLens] = useState<TraceLens>(hasCanonicalNarrative ? "narrative" : "agent");
-  const [stepLimit, setStepLimit] = useState(TRACE_STEP_PAGE_SIZE);
-  const visible = useMemo(
-    () => boundedTraceSteps(semanticView, lens, stepLimit),
-    [lens, semanticView, stepLimit],
+  const visible = useMemo(() => boundedTraceSteps(semanticView, lens, stepLimit), [lens, semanticView, stepLimit]);
+  const waterfallRows = useMemo(
+    () => buildWaterfallRows(visible.steps, spansByID, collapsedSpans),
+    [visible.steps, spansByID, collapsedSpans],
   );
-  const traceStart = new Date(detail.summary.start_time).getTime();
-  const traceDuration = Math.max(detail.summary.duration_ms, 1);
+
+  const traceStart = useMemo(() => {
+    const times = detail.spans.map((s) => new Date(s.start_time).getTime()).filter((n) => Number.isFinite(n));
+    const summaryStart = new Date(detail.summary.start_time).getTime();
+    if (times.length > 0) return Math.min(...times, Number.isFinite(summaryStart) ? summaryStart : Infinity);
+    return Number.isFinite(summaryStart) ? summaryStart : 0;
+  }, [detail.spans, detail.summary.start_time]);
+
+  const traceDuration = useMemo(() => {
+    if (Number.isFinite(detail.summary.duration_ms) && detail.summary.duration_ms > 0) {
+      return detail.summary.duration_ms;
+    }
+    const endTimes = detail.spans.map((s) => new Date(s.end_time).getTime()).filter((n) => Number.isFinite(n));
+    const maxEnd = endTimes.length > 0 ? Math.max(...endTimes) : traceStart;
+    return Math.max(maxEnd - traceStart, 1);
+  }, [detail.spans, detail.summary.duration_ms, traceStart]);
+
   const primaryTurn = semanticView.agentSteps.find(({ span, kind }) => (
     kind === "turn" && traceSpanAttributeString(span, "catena.node.kind") === "turn"
   ))?.span ?? semanticView.agentSteps.find(({ kind }) => kind === "turn")?.span;
-  const traceState = primaryTurn ? traceSpanAttributeString(primaryTurn, "catena.state") || (primaryTurn.status_code === 2 ? "error" : "ok") : detail.summary.error_count > 0 ? "error" : "ok";
+
+  const traceState = primaryTurn
+    ? traceSpanAttributeString(primaryTurn, "catena.state") || (primaryTurn.status_code === 2 ? "error" : "ok")
+    : detail.summary.error_count > 0 ? "error" : "ok";
+
+  const isErrorTrace = traceState === "error" || detail.summary.error_count > 0;
   const traceStatus = traceState === "aborted"
     ? t.statusAborted
     : traceState === "incomplete"
       ? t.statusIncomplete
-      : traceState === "error" || detail.summary.error_count > 0
+      : isErrorTrace
         ? t.statusError
         : t.statusOk;
-  const traceHeadline = primaryTurn?.input ? compactTraceHeadline(primaryTurn.input) : "";
 
-  function selectLens(nextLens: TraceLens) {
+  const traceHeadline = primaryTurn?.input
+    ? compactTraceHeadline(primaryTurn.input)
+    : traceSummaryTitle(detail.summary, locale);
+
+  const selectedSemantic = useMemo(() => {
+    return semanticView.rawSteps.find((s) => s.span.span_id === selectedSpanID)
+      ?? waterfallRows[0]
+      ?? semanticView.rawSteps[0];
+  }, [semanticView.rawSteps, selectedSpanID, waterfallRows]);
+
+  const selectLens = (nextLens: TraceLens) => {
     setLens(nextLens);
     setStepLimit(TRACE_STEP_PAGE_SIZE);
     const first = boundedTraceSteps(semanticView, nextLens, 1).steps[0]?.span;
-    onSelectSpan(first?.span_id ?? "");
-  }
+    if (first) onSelectSpan(first.span_id);
+  };
 
-  const emptyMessage = lens === "tools"
-    ? t.noTools
-    : lens === "errors"
-      ? t.noErrors
-      : t.noAgentSteps;
+  const toggleCollapse = (spanID: string) => {
+    setCollapsedSpans((prev) => {
+      const next = new Set(prev);
+      if (next.has(spanID)) next.delete(spanID);
+      else next.add(spanID);
+      return next;
+    });
+  };
+
+  const handleCopyTraceID = async () => {
+    const ok = await copyText(detail.summary.trace_id);
+    if (ok) {
+      setCopiedTraceID(true);
+      window.setTimeout(() => setCopiedTraceID(false), 1800);
+    }
+  };
+
+  const emptyMessage = lens === "tools" ? t.noTools : lens === "errors" ? t.noErrors : t.noAgentSteps;
 
   return (
-    <article className="trace-detail-workspace">
-      <header className="trace-detail-header">
-        <button className="trace-back-button" type="button" onClick={onBack}>{t.backToList}</button>
-        <nav className="trace-hierarchy" aria-label={t.hierarchy}>
-          <span><em>{t.agentLevel}</em><strong>{agentName || "—"}</strong></span>
-          <i aria-hidden="true">›</i>
-          <span><em>{t.sessionLevel}</em><strong>{detail.summary.session_id ? shortTraceID(detail.summary.session_id) : t.ungroupedSession}</strong></span>
-          <i aria-hidden="true">›</i>
-          <span><em>{t.traceLevel}</em><strong>{shortTraceID(detail.summary.trace_id)}</strong></span>
-          <i aria-hidden="true">›</i>
-          <span className="current"><em>{t.spanLevel}</em><strong>{selectedSpanID ? shortTraceID(selectedSpanID) : "—"}</strong></span>
-        </nav>
-        <div className="trace-detail-title-row">
-          <div className="trace-detail-identity">
-            <h2 title={primaryTurn?.input}>{traceHeadline || `${t.traceLevel} ${shortTraceID(detail.summary.trace_id)}`}</h2>
-            <span title={detail.summary.trace_id}>{detail.summary.service_name}{detail.summary.model ? ` · ${detail.summary.model}` : ""} · {shortTraceID(detail.summary.trace_id)}</span>
-          </div>
-          <span className={traceState === "ok" && detail.summary.error_count === 0 ? "trace-detail-status" : "trace-detail-status error"}>
-            {traceStatus}
-          </span>
-        </div>
-        <div className="trace-detail-facts">
-          <span>{detail.summary.span_count} {t.spans}</span>
-          <span className={detail.summary.error_count > 0 ? "has-error" : ""}>{detail.summary.error_count} {t.errors}</span>
-          <span>{t.duration} {formatDuration(detail.summary.duration_ms)}</span>
-          <TraceTime value={detail.summary.end_time} locale={locale} />
-          <button className="secondary-button compact" type="button" disabled={investigating} onClick={async () => {
-            setInvestigating(true);
-            setInvestigationError("");
-            investigationKey.current ||= crypto.randomUUID();
-            try {
-              onAnalysisStarted(await api.startTraceAnalysis(detail.summary.trace_id, investigationKey.current));
-            } catch (cause) {
-              setInvestigationError(String(cause));
-            } finally {
-              setInvestigating(false);
-            }
-          }}>{locale === "zh" ? "调查此 Trace" : "Investigate this trace"}</button>
-        </div>
-      </header>
-      {investigationError && <p role="alert">{investigationError}</p>}
-      <section className="trace-execution">
-        <div className="trace-lens-tabs" role="tablist" aria-label={t.execution}>
-          {((hasCanonicalNarrative ? [
-            ["narrative", t.narrativeLens, semanticView.agentSteps.length],
-            ["tools", t.toolsLens, semanticView.toolSteps.length],
-            ["errors", t.errorsLens, semanticView.errorSteps.length],
-            ["raw", t.rawLens, semanticView.rawSteps.length],
-          ] : [
-            ["agent", t.agentLens, semanticView.agentSteps.length],
-            ["tools", t.toolsLens, semanticView.toolSteps.length],
-            ["errors", t.errorsLens, semanticView.errorSteps.length],
-            ["raw", t.rawLens, semanticView.rawSteps.length],
-          ]) as Array<[TraceLens, string, number]>).map(([value, label, count]) => (
+    <div className="trace-detail-workspace">
+      <section className="trace-waterfall-pane">
+        <header className="trace-detail-header">
+          <div className="trace-header-top">
+            <button className="trace-back-button" type="button" onClick={onBack}>
+              <Icon name="chevronRight" className="flip-x" />
+              <span>{t.backToList}</span>
+            </button>
+            <div className="trace-breadcrumb">
+              <span className="agent-chip">{agentName || "Agent"}</span>
+              {detail.summary.session_id ? (
+                <>
+                  <span className="crumb-sep">/</span>
+                  <span className="mono crumb-id">{shortTraceID(detail.summary.session_id)}</span>
+                </>
+              ) : null}
+              <span className={`status-badge ${isErrorTrace ? "error" : "ok"}`}>{traceStatus}</span>
+            </div>
             <button
-              key={value}
+              className="primary-button compact analyze-trace-cta"
               type="button"
-              role="tab"
-              aria-selected={lens === value}
-              className={lens === value ? "active" : ""}
-              onClick={() => selectLens(value)}
-            >{label}<span>{count}</span></button>
-          ))}
-        </div>
-        {lens === "agent" && semanticView.foldedInternalCount > 0 ? (
-          <p className="trace-folded-note"><strong>{semanticView.foldedInternalCount}</strong> {t.folded}</p>
-        ) : null}
-        {lens === "raw" ? <p className="trace-raw-note">{t.rawHint}</p> : null}
-        {lens === "narrative" ? (
-          <TraceNarrative detail={detail} locale={locale} selectedSpanID={selectedSpanID} onSelectSpan={onSelectSpan} />
-        ) : <>
-          <TraceRuler duration={traceDuration} />
-          <div className="trace-span-list">
-          {visible.steps.length === 0 ? <div className="trace-lens-empty">{emptyMessage}</div> : null}
-          {visible.steps.map(({ span, kind }) => {
-            const start = new Date(span.start_time).getTime();
-            const end = new Date(span.end_time).getTime();
-            const left = Math.max(0, ((start - traceStart) / traceDuration) * 100);
-            const width = Math.max(1.2, ((end - start) / traceDuration) * 100);
-            const toolName = traceSpanToolName(span);
-            const depth = traceSpanDepth(span, spansByID);
-            const selected = selectedSpanID === span.span_id;
-            return (
-              <div className={selected ? "trace-span selected" : "trace-span"} key={span.span_id}>
-                <button className="trace-span-row" type="button" onClick={() => onSelectSpan(span.span_id)} aria-expanded={selected}>
-                  <span className="trace-span-name" style={{ paddingLeft: `${Math.min(depth, 6) * 15}px` }}>
-                    <i className={`trace-span-kind ${kind}`} />
-                    <span className="trace-span-copy">
-                      <em>{t.kinds[kind]}</em>
-                      <strong>{traceSpanDisplayName(span, kind, locale, detail.summary.model)}</strong>
-                      {traceSpanDisplayName(span, kind, locale, detail.summary.model) !== span.name ? <small>{span.name}</small> : null}
-                    </span>
-                  </span>
-                  <span className="trace-span-track"><i className={span.status_code === 2 ? "trace-span-bar error" : "trace-span-bar"} style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }} /></span>
-                  <span className="trace-span-duration">{formatDuration(Math.max(0, end - start))}</span>
-                </button>
-                {selected ? <SpanEvidence span={span} kind={kind} toolName={toolName} locale={locale} /> : null}
-              </div>
-            );
-          })}
+              disabled={investigating}
+              onClick={async () => {
+                setInvestigating(true);
+                setInvestigationError("");
+                investigationKey.current ||= crypto.randomUUID();
+                try {
+                  onAnalysisStarted(await api.startTraceAnalysis(detail.summary.trace_id, investigationKey.current));
+                } catch (cause) {
+                  setInvestigationError(String(cause));
+                } finally {
+                  setInvestigating(false);
+                }
+              }}
+            >
+              <Icon name="sparkles" />
+              <span>{investigating ? t.analyzing : t.analyzeCta}</span>
+            </button>
           </div>
+
+          <div className="trace-detail-identity">
+            <h2 title={primaryTurn?.input || traceHeadline}>{traceHeadline}</h2>
+            <div className="trace-meta-strip">
+              <button
+                type="button"
+                className="id-copy-chip"
+                onClick={() => void handleCopyTraceID()}
+                title={detail.summary.trace_id}
+              >
+                <span className="mono">{shortTraceID(detail.summary.trace_id)}</span>
+                <Icon name={copiedTraceID ? "check" : "copy"} />
+              </button>
+              <span className="meta-stat mono">{formatDuration(detail.summary.duration_ms)}</span>
+              <span className="meta-stat mono">{detail.summary.span_count} {t.spans}</span>
+              <span className={detail.summary.error_count > 0 ? "meta-stat mono error" : "meta-stat mono"}>
+                {detail.summary.error_count} {t.errors}
+              </span>
+              {detail.summary.model ? <span className="meta-stat mono">{detail.summary.model}</span> : null}
+              <TraceTime value={detail.summary.end_time} locale={locale} />
+            </div>
+          </div>
+          {investigationError ? <p className="inline-alert error" role="alert">{investigationError}</p> : null}
+        </header>
+
+        <div className="waterfall-controls">
+          <div className="trace-lens-tabs" role="tablist" aria-label={t.criticalLens}>
+            {([
+              ["agent", t.criticalLens, semanticView.agentSteps.length],
+              ["tools", t.toolsLens, semanticView.toolSteps.length],
+              ["errors", t.errorsLens, semanticView.errorSteps.length],
+              ["raw", t.rawLens, semanticView.rawSteps.length],
+            ] as Array<[TraceLens, string, number]>).map(([value, label, count]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={lens === value}
+                className={lens === value ? "lens-tab active" : "lens-tab"}
+                onClick={() => selectLens(value)}
+              >
+                <span>{label}</span>
+                <span className={`tab-count mono ${value === "errors" && count > 0 ? "error" : ""}`}>{count}</span>
+              </button>
+            ))}
+          </div>
+          {lens === "agent" && semanticView.foldedInternalCount > 0 ? (
+            <span className="folded-badge mono">+{semanticView.foldedInternalCount} {t.folded}</span>
+          ) : null}
+        </div>
+
+        <div className="waterfall-body">
+          <div className="waterfall-ruler" aria-hidden="true">
+            <span className="ruler-label">SPAN</span>
+            <div className="ruler-scale mono">
+              <span>0ms</span>
+              <span>{formatDuration(traceDuration * 0.5)}</span>
+              <span>{formatDuration(traceDuration)}</span>
+            </div>
+            <span className="ruler-dur">{t.duration}</span>
+          </div>
+
+          <div className="waterfall-list">
+            {waterfallRows.length === 0 ? <div className="pane-empty">{emptyMessage}</div> : null}
+            {waterfallRows.map(({ span, kind, depth, hasChildren }) => {
+              const start = new Date(span.start_time).getTime();
+              const end = new Date(span.end_time).getTime();
+              const rawSpanDur = Math.max(0, Number.isFinite(end - start) ? end - start : 0);
+              const explicitDur = typeof (span as { duration_ms?: number }).duration_ms === "number"
+                ? (span as { duration_ms?: number }).duration_ms!
+                : undefined;
+              const spanDuration = explicitDur !== undefined && explicitDur >= 0 ? explicitDur : rawSpanDur;
+              const leftPct = Math.max(0, Math.min(96, ((start - traceStart) / traceDuration) * 100));
+              const widthPct = Math.max(1.8, Math.min(100 - leftPct, (spanDuration / traceDuration) * 100));
+              const isSelected = selectedSemantic?.span.span_id === span.span_id;
+              const isErr = span.status_code === 2 || kind === "error";
+              const isCollapsed = collapsedSpans.has(span.span_id);
+              const displayName = traceSpanDisplayName(span, kind, locale, detail.summary.model);
+              const usage = traceSpanTokenUsage(span);
+
+              return (
+                <div
+                  key={span.span_id}
+                  className={`wf-row ${isSelected ? "selected" : ""} ${isErr ? "is-error" : ""}`}
+                >
+                  <div className="wf-tree-cell" style={{ paddingLeft: `${8 + depth * 16}px` }}>
+                    {depth > 0 ? (
+                      <span className="wf-guides" aria-hidden="true">
+                        {Array.from({ length: depth }).map((_, idx) => (
+                          <i key={idx} style={{ left: `${14 + idx * 16}px` }} />
+                        ))}
+                      </span>
+                    ) : null}
+                    {hasChildren ? (
+                      <button
+                        type="button"
+                        className="wf-collapse-btn"
+                        aria-label={isCollapsed ? "Expand" : "Collapse"}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          toggleCollapse(span.span_id);
+                        }}
+                      >
+                        <Icon name={isCollapsed ? "chevronRight" : "chevronDown"} />
+                      </button>
+                    ) : (
+                      <span className="wf-leaf-spacer" aria-hidden="true" />
+                    )}
+                    <button
+                      type="button"
+                      className="wf-select-btn"
+                      onClick={() => onSelectSpan(span.span_id)}
+                      aria-pressed={isSelected}
+                    >
+                      <span className={`kind-badge kind-${isErr ? "error" : kind}`}>{t.kinds[isErr && kind === "internal" ? "error" : kind]}</span>
+                      <span className="wf-name" title={span.name}>{displayName}</span>
+                      {usage.total > 0 ? <span className="wf-tokens mono">{usage.total}t</span> : null}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="wf-bar-cell"
+                    onClick={() => onSelectSpan(span.span_id)}
+                    tabIndex={-1}
+                    aria-hidden="true"
+                  >
+                    <span className="wf-track">
+                      <i
+                        className={`wf-bar kind-${isErr ? "error" : kind}`}
+                        style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                      />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="wf-dur-cell mono"
+                    onClick={() => onSelectSpan(span.span_id)}
+                    tabIndex={-1}
+                  >
+                    {formatDuration(spanDuration)}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
           {visible.hiddenCount > 0 ? (
-            <div className="trace-more">
-              <span>{visible.hiddenCount} {t.remaining}</span>
-              <button type="button" className="text-button" onClick={() => setStepLimit((value) => value + TRACE_STEP_PAGE_SIZE)}>{t.showMore}</button>
+            <div className="waterfall-more">
+              <span className="mono">{visible.hiddenCount} {t.remaining}</span>
+              <button
+                type="button"
+                className="ghost-button compact"
+                onClick={() => setStepLimit((value) => value + TRACE_STEP_PAGE_SIZE)}
+              >
+                {t.showMore}
+              </button>
             </div>
           ) : null}
-        </>}
+        </div>
       </section>
+
+      <aside className="trace-inspector-pane" aria-label="Span Evidence Inspector">
+        {selectedSemantic ? (
+          <SpanEvidenceInspector
+            key={selectedSemantic.span.span_id}
+            span={selectedSemantic.span}
+            kind={selectedSemantic.kind}
+            locale={locale}
+            traceModel={detail.summary.model}
+          />
+        ) : (
+          <div className="pane-empty"><p>{t.selectSpanHint}</p></div>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+function SpanEvidenceInspector({
+  span,
+  kind,
+  locale,
+  traceModel,
+}: {
+  span: TraceSpan;
+  kind: TraceSpanSemanticKind;
+  locale: Locale;
+  traceModel?: string;
+}) {
+  const t = copy[locale];
+  const [tab, setTab] = useState<InspectorTab>("io");
+  const [copiedSpanID, setCopiedSpanID] = useState(false);
+  const [copiedJson, setCopiedJson] = useState(false);
+
+  const isErr = span.status_code === 2 || kind === "error";
+  const state = traceSpanState(span);
+  const toolName = traceSpanToolName(span);
+  const usage = traceSpanTokenUsage(span);
+  const displayName = traceSpanDisplayName(span, kind, locale, traceModel);
+  const rawDur = Math.max(0, new Date(span.end_time).getTime() - new Date(span.start_time).getTime());
+  const explicitSpanDur = typeof (span as { duration_ms?: number }).duration_ms === "number"
+    ? (span as { duration_ms?: number }).duration_ms!
+    : undefined;
+  const duration = explicitSpanDur !== undefined && explicitSpanDur >= 0
+    ? explicitSpanDur
+    : (Number.isFinite(rawDur) ? rawDur : 0);
+
+  const diagnosticAttributes = useMemo(
+    () => Object.entries(span.attributes ?? {}).filter(([key]) => ![
+      "input.value",
+      "output.value",
+      "gen_ai.tool.call.arguments",
+      "gen_ai.tool.call.result",
+      "tool.call.arguments",
+      "tool.call.result",
+    ].includes(key)),
+    [span.attributes],
+  );
+  const resourceEntries = useMemo(() => Object.entries(span.resource_attributes ?? {}), [span.resource_attributes]);
+
+  const rawJson = useMemo(() => JSON.stringify(span, null, 2), [span]);
+
+  const missingEvidence = kind === "model" && span.name === "xiaoba.model.call"
+    ? t.modelMetadataOnly
+    : toolName
+      ? t.metadataOnly
+      : t.noEvidence;
+
+  return (
+    <div className="inspector-shell">
+      <header className="inspector-header">
+        <div className="inspector-title-row">
+          <span className={`kind-badge kind-${isErr ? "error" : kind}`}>{t.kinds[isErr && kind === "internal" ? "error" : kind]}</span>
+          <h3 title={span.name}>{displayName}</h3>
+          <span className={`status-badge ${isErr ? "error" : "ok"}`}>{isErr ? t.statusError : state.toUpperCase()}</span>
+        </div>
+        <div className="inspector-facts">
+          <button
+            type="button"
+            className="id-copy-chip subtle"
+            onClick={async () => {
+              if (await copyText(span.span_id)) {
+                setCopiedSpanID(true);
+                window.setTimeout(() => setCopiedSpanID(false), 1600);
+              }
+            }}
+          >
+            <span className="mono">{shortTraceID(span.span_id)}</span>
+            <Icon name={copiedSpanID ? "check" : "copy"} />
+          </button>
+          <span className="meta-stat mono">{formatDuration(duration)}</span>
+          {usage.total > 0 ? (
+            <span className="meta-stat mono">
+              {usage.input}↑ / {usage.output}↓ ({usage.total}t)
+            </span>
+          ) : null}
+        </div>
+        {span.status_code === 2 && span.status_message ? (
+          <div className="inspector-error-banner" role="alert">
+            <Icon name="alert" />
+            <span className="mono">{span.status_message}</span>
+          </div>
+        ) : null}
+        <nav className="inspector-tabs" role="tablist">
+          {([
+            ["io", t.inspectorIO],
+            ["attributes", t.inspectorAttrs],
+            ["json", t.inspectorJson],
+          ] as Array<[InspectorTab, string]>).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              className={tab === key ? "inspector-tab active" : "inspector-tab"}
+              onClick={() => setTab(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+      </header>
+
+      <div className="inspector-body">
+        {tab === "io" ? (
+          <div className="inspector-io">
+            {kind === "run" && span.name === "barena.simulation" ? (
+              <BarenaRunCard span={span} locale={locale} />
+            ) : kind === "check" && span.name === "barena.assertion" ? (
+              <BarenaCheckCard span={span} locale={locale} />
+            ) : (
+              <>
+                {span.input ? (
+                  <EvidenceCard title={t.input} value={span.input} kind={kind} direction="input" locale={locale} />
+                ) : null}
+                {span.output ? (
+                  <EvidenceCard title={t.output} value={span.output} kind={kind} direction="output" locale={locale} />
+                ) : null}
+                {!span.input && !span.output ? (
+                  <div className="inspector-empty-note">{missingEvidence}</div>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : null}
+
+        {tab === "attributes" ? (
+          <div className="inspector-attrs">
+            <dl className="kv-table">
+              <div><dt>{t.spanId}</dt><dd className="mono">{span.span_id}</dd></div>
+              {span.parent_span_id ? <div><dt>{t.parentSpanId}</dt><dd className="mono">{span.parent_span_id}</dd></div> : null}
+              <div><dt>Name</dt><dd className="mono">{span.name}</dd></div>
+              <div><dt>{t.service}</dt><dd className="mono">{span.service_name || "—"}</dd></div>
+              {span.scope_name ? <div><dt>{t.scope}</dt><dd className="mono">{span.scope_name}</dd></div> : null}
+              {span.model ? <div><dt>{t.model}</dt><dd className="mono">{span.model}</dd></div> : null}
+              <div><dt>{t.duration}</dt><dd className="mono">{formatDuration(duration)}</dd></div>
+              <div><dt>{t.startTime}</dt><dd className="mono">{span.start_time}</dd></div>
+              <div><dt>{t.endTime}</dt><dd className="mono">{span.end_time}</dd></div>
+              {usage.total > 0 ? (
+                <div><dt>{t.tokens}</dt><dd className="mono">in={usage.input} · out={usage.output} · total={usage.total}</dd></div>
+              ) : null}
+            </dl>
+            <h4 className="inspector-section-label">{t.rawAttributes}</h4>
+            {diagnosticAttributes.length > 0 ? (
+              <dl className="kv-table">
+                {diagnosticAttributes.map(([key, val]) => (
+                  <div key={key}>
+                    <dt className="mono">{key}</dt>
+                    <dd className="mono">{typeof val === "string" ? val : JSON.stringify(val)}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : <p className="muted-text">{t.noAttributes}</p>}
+            {resourceEntries.length > 0 ? (
+              <>
+                <h4 className="inspector-section-label">{t.resourceAttributes}</h4>
+                <dl className="kv-table">
+                  {resourceEntries.map(([key, val]) => (
+                    <div key={key}>
+                      <dt className="mono">{key}</dt>
+                      <dd className="mono">{typeof val === "string" ? val : JSON.stringify(val)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+
+        {tab === "json" ? (
+          <div className="inspector-json">
+            <div className="code-toolbar">
+              <span className="mono">span.json</span>
+              <button
+                type="button"
+                className="ghost-button compact"
+                onClick={async () => {
+                  if (await copyText(rawJson)) {
+                    setCopiedJson(true);
+                    window.setTimeout(() => setCopiedJson(false), 1600);
+                  }
+                }}
+              >
+                <Icon name={copiedJson ? "check" : "copy"} />
+                <span>{copiedJson ? t.copied : t.copy}</span>
+              </button>
+            </div>
+            <pre className="code-well mono">{rawJson}</pre>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function EvidenceCard({
+  title,
+  value,
+  kind,
+  direction,
+  locale,
+}: {
+  title: string;
+  value: string;
+  kind: TraceSpanSemanticKind;
+  direction: "input" | "output";
+  locale: Locale;
+}) {
+  const t = copy[locale];
+  const [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const evidence = useMemo(() => presentTraceEvidence(value, kind, direction), [value, kind, direction]);
+
+  const rawFormatted = useMemo(() => formatTraceEvidence(value), [value]);
+  const textBody = evidence.kind === "terminal" || evidence.kind === "text" ? evidence.text : "";
+  const isLong = textBody.length > 520 || textBody.split("\n").length > 10;
+  const shownText = isLong && !expanded ? `${textBody.slice(0, 520)}…` : textBody;
+
+  const handleCopy = async () => {
+    if (await copyText(rawFormatted)) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    }
+  };
+
+  return (
+    <section className="evidence-card">
+      <header className="evidence-card-head">
+        <span className="evidence-card-title">{title}</span>
+        <div className="evidence-card-actions">
+          {isLong ? (
+            <button type="button" className="ghost-button xs" onClick={() => setExpanded((v) => !v)}>
+              {expanded ? t.collapse : t.expand}
+            </button>
+          ) : null}
+          <button type="button" className="ghost-button xs" onClick={() => void handleCopy()}>
+            <Icon name={copied ? "check" : "copy"} />
+            <span>{copied ? t.copied : t.copy}</span>
+          </button>
+        </div>
+      </header>
+      <div className="evidence-card-body">
+        {evidence.kind === "messages" ? (
+          <div className="evidence-messages">
+            {evidence.messages.map((message, index) => (
+              <CollapsibleMessage key={`${message.role}-${index}`} roleLabel={t.roles[message.role]} role={message.role} text={message.text} expandLabel={t.expand} collapseLabel={t.collapse} />
+            ))}
+          </div>
+        ) : null}
+        {evidence.kind === "fields" ? (
+          <dl className="kv-table compact">
+            {evidence.fields.map((field) => (
+              <div key={field.key}>
+                <dt className="mono">{field.key}</dt>
+                <dd className={field.code ? "mono" : ""}>{field.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        {evidence.kind === "terminal" ? (
+          <pre className="code-well mono">{shownText}</pre>
+        ) : null}
+        {evidence.kind === "text" ? (
+          <p className="evidence-prose">{shownText}</p>
+        ) : null}
+        {evidence.hiddenContextCount > 0 ? (
+          <p className="evidence-meta-note mono">+{evidence.hiddenContextCount} {t.hiddenContext}</p>
+        ) : null}
+        {evidence.hiddenFieldCount > 0 ? (
+          <p className="evidence-meta-note mono">+{evidence.hiddenFieldCount} {t.hiddenFields}</p>
+        ) : null}
+        {evidence.truncated ? (
+          <p className="evidence-meta-note warn">{t.truncatedEvidence}</p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function CollapsibleMessage({
+  role,
+  roleLabel,
+  text,
+  expandLabel,
+  collapseLabel,
+}: {
+  role: string;
+  roleLabel: string;
+  text: string;
+  expandLabel: string;
+  collapseLabel: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const isLong = text.length > 480;
+  return (
+    <article className={`evidence-msg role-${role}`}>
+      <div className="evidence-msg-head">
+        <span className={`role-tag role-${role}`}>{roleLabel}</span>
+        {isLong ? (
+          <button type="button" className="ghost-button xs" onClick={() => setExpanded((v) => !v)}>
+            {expanded ? collapseLabel : expandLabel}
+          </button>
+        ) : null}
+      </div>
+      <p>{isLong && !expanded ? `${text.slice(0, 480)}…` : text}</p>
     </article>
+  );
+}
+
+function BarenaRunCard({ span, locale }: { span: TraceSpan; locale: Locale }) {
+  const t = copy[locale];
+  const passed = traceSpanAttributeString(span, "barena.result.status") === "pass" && span.status_code !== 2;
+  return (
+    <section className="evidence-card">
+      <header className="evidence-card-head">
+        <span className="evidence-card-title">{t.runSummary}</span>
+        <span className={`status-badge ${passed ? "ok" : "error"}`}>{passed ? t.checkPassed : t.checkFailed}</span>
+      </header>
+      <div className="evidence-card-body">
+        <dl className="kv-table compact">
+          <div><dt>{t.caseLabel}</dt><dd className="mono">{traceSpanAttributeString(span, "barena.case.id") || "—"}</dd></div>
+          <div><dt>{t.runLabel}</dt><dd className="mono">{traceSpanAttributeString(span, "barena.run.id") || "—"}</dd></div>
+          <div><dt>{t.turns}</dt><dd className="mono">{traceSpanAttributeString(span, "barena.turn.count") || "—"}</dd></div>
+          <div><dt>{t.checks}</dt><dd className="mono">{traceSpanAttributeString(span, "barena.assertion.passed_count") || "—"} / {traceSpanAttributeString(span, "barena.assertion.count") || "—"}</dd></div>
+        </dl>
+        {span.output ? <p className="evidence-prose">{span.output}</p> : null}
+      </div>
+    </section>
+  );
+}
+
+function BarenaCheckCard({ span, locale }: { span: TraceSpan; locale: Locale }) {
+  const t = copy[locale];
+  const assertionKind = traceSpanAttributeString(span, "barena.assertion.kind");
+  const passed = traceSpanAttributeString(span, "barena.assertion.status") === "pass" && span.status_code !== 2;
+  const rule = t.checkRules[assertionKind as keyof typeof t.checkRules] ?? "Check";
+  let expected: string[] = [];
+  if (span.input) {
+    try {
+      const parsed = JSON.parse(span.input);
+      if (Array.isArray(parsed)) expected = parsed.filter((x): x is string => typeof x === "string");
+    } catch { /* ignore */ }
+  }
+  return (
+    <section className="evidence-card">
+      <header className="evidence-card-head">
+        <span className="evidence-card-title">{rule}</span>
+        <span className={`status-badge ${passed ? "ok" : "error"}`}>{passed ? t.checkPassed : t.checkFailed}</span>
+      </header>
+      <div className="evidence-card-body">
+        {expected.length > 0 ? <ul className="check-list mono">{expected.map((v) => <li key={v}>{v}</li>)}</ul> : null}
+        {span.output ? <p className="evidence-prose">{span.output}</p> : null}
+      </div>
+    </section>
+  );
+}
+
+function TraceConnectState({ title, body, endpointLabel }: { title: string; body: string; endpointLabel: string }) {
+  return (
+    <section className="empty-connect-card">
+      <div className="empty-connect-mark" aria-hidden="true">
+        <CatenaMark />
+      </div>
+      <h2>{title}</h2>
+      <p>{body}</p>
+      <div className="endpoint-pill">
+        <span>{endpointLabel}</span>
+        <code className="mono">/v1/otlp/v1/traces</code>
+      </div>
+    </section>
+  );
+}
+
+function TraceDetailLoading({ label }: { label: string }) {
+  return (
+    <div className="pane-loading" role="status">
+      <div className="loading-lines"><i /><i /><i /></div>
+      <span>{label}</span>
+    </div>
   );
 }
 
@@ -648,7 +1409,7 @@ function traceSpanDisplayName(span: TraceSpan, kind: TraceSpanSemanticKind, loca
   if (kind === "run") return locale === "zh" ? "测试运行" : "Test run";
   if (kind === "check") {
     const assertionKind = traceSpanAttributeString(span, "barena.assertion.kind");
-    const rules = traceCopy[locale].checkRules;
+    const rules = copy[locale].checkRules;
     return rules[assertionKind as keyof typeof rules] ?? (locale === "zh" ? "结果验证" : "Result check");
   }
   if (kind === "turn") {
@@ -672,192 +1433,39 @@ function traceSpanDisplayName(span: TraceSpan, kind: TraceSpanSemanticKind, loca
 
 function compactTraceHeadline(value: string) {
   const normalized = value.replace(/\s+/g, " ").trim();
-  return normalized.length > 88 ? `${normalized.slice(0, 88)}…` : normalized;
+  return normalized.length > 96 ? `${normalized.slice(0, 96)}…` : normalized;
 }
 
-function SpanEvidence({
-  span,
-  kind,
-  toolName,
-  locale,
-}: {
-  span: TraceSpan;
-  kind: TraceSpanSemanticKind;
-  toolName: string;
-  locale: Locale;
-}) {
-  const t = traceCopy[locale];
-  const diagnosticAttributes = Object.fromEntries(Object.entries(span.attributes).filter(([key]) => ![
-    "input.value",
-    "output.value",
-    "gen_ai.tool.call.arguments",
-    "gen_ai.tool.call.result",
-    "tool.call.arguments",
-    "tool.call.result",
-  ].includes(key)));
-  const attributes = Object.keys(diagnosticAttributes).length > 0 ? JSON.stringify(diagnosticAttributes, null, 2) : "";
-  if (kind === "run" && span.name === "barena.simulation") {
-    return <BarenaRunEvidence span={span} locale={locale} attributes={attributes} />;
-  }
-  if (kind === "check" && span.name === "barena.assertion") {
-    return <BarenaCheckEvidence span={span} locale={locale} attributes={attributes} />;
-  }
-  const missingEvidence = kind === "model" && span.name === "xiaoba.model.call"
-    ? t.modelMetadataOnly
-    : toolName
-      ? t.metadataOnly
-      : t.noEvidence;
-  return (
-    <div className="trace-span-inspector">
-      {span.status_code === 2 && span.status_message ? <p className="trace-span-error">{span.status_message}</p> : null}
-      <div className="trace-evidence-grid">
-        {span.input ? <EvidenceBlock title={t.input} value={span.input} kind={kind} direction="input" locale={locale} /> : null}
-        {span.output ? <EvidenceBlock title={t.output} value={span.output} kind={kind} direction="output" locale={locale} /> : null}
-      </div>
-      {!span.input && !span.output ? <p className="trace-no-evidence">{missingEvidence}</p> : null}
-      {attributes ? <details className="trace-attributes"><summary>{t.attributes}</summary><pre>{attributes}</pre></details> : null}
-    </div>
-  );
-}
-
-function BarenaRunEvidence({ span, locale, attributes }: { span: TraceSpan; locale: Locale; attributes: string }) {
-  const t = traceCopy[locale];
-  const status = traceSpanAttributeString(span, "barena.result.status");
-  const passed = status === "pass" && span.status_code !== 2;
-  return (
-    <div className="trace-run-evidence">
-      <div className="trace-run-evidence-heading">
-        <span>{t.runSummary}</span>
-        <strong className={passed ? "pass" : "fail"}>{passed ? t.checkPassed : t.checkFailed}</strong>
-      </div>
-      <dl>
-        <div><dt>{t.caseLabel}</dt><dd>{traceSpanAttributeString(span, "barena.case.id") || "—"}</dd></div>
-        <div><dt>{t.runLabel}</dt><dd>{traceSpanAttributeString(span, "barena.run.id") || "—"}</dd></div>
-        <div><dt>{t.turns}</dt><dd>{traceSpanAttributeString(span, "barena.turn.count") || "—"}</dd></div>
-        <div><dt>{t.checks}</dt><dd>{traceSpanAttributeString(span, "barena.assertion.passed_count") || "—"} / {traceSpanAttributeString(span, "barena.assertion.count") || "—"}</dd></div>
-      </dl>
-      {span.output ? <p>{span.output}</p> : null}
-      {attributes ? <details className="trace-attributes"><summary>{t.attributes}</summary><pre>{attributes}</pre></details> : null}
-    </div>
-  );
-}
-
-function BarenaCheckEvidence({ span, locale, attributes }: { span: TraceSpan; locale: Locale; attributes: string }) {
-  const t = traceCopy[locale];
-  const assertionKind = traceSpanAttributeString(span, "barena.assertion.kind");
-  const passed = traceSpanAttributeString(span, "barena.assertion.status") === "pass" && span.status_code !== 2;
-  const expected = parseStringList(span.input);
-  const rule = t.checkRules[assertionKind as keyof typeof t.checkRules] ?? (locale === "zh" ? "验证条件" : "Rule");
-  return (
-    <div className="trace-check-evidence">
-      <div className="trace-check-evidence-heading">
-        <span>{rule}</span>
-        <strong className={passed ? "pass" : "fail"}>{passed ? t.checkPassed : t.checkFailed}</strong>
-      </div>
-      {expected.length > 0 ? <ul>{expected.map((value) => <li key={value}>{value}</li>)}</ul> : null}
-      {span.output ? <p>{span.output}</p> : null}
-      {attributes ? <details className="trace-attributes"><summary>{t.attributes}</summary><pre>{attributes}</pre></details> : null}
-    </div>
-  );
-}
-
-function parseStringList(value?: string) {
-  if (!value) return [];
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function EvidenceBlock({
-  title,
-  value,
-  kind,
-  direction,
-  locale,
-}: {
-  title: string;
-  value: string;
-  kind: TraceSpanSemanticKind;
-  direction: "input" | "output";
-  locale: Locale;
-}) {
-  const t = traceCopy[locale];
-  const evidence = presentTraceEvidence(value, kind, direction);
-  return (
-    <section className={`trace-evidence-block ${evidence.kind}`}>
-      <h4>{title}</h4>
-      {evidence.kind === "messages" ? (
-        <div className="trace-evidence-messages">
-          {evidence.messages.map((message, index) => (
-            <article className={`trace-evidence-message ${message.role}`} key={`${message.role}-${index}`}>
-              <span>{t.roles[message.role]}</span>
-              <p>{message.text}</p>
-            </article>
-          ))}
-        </div>
-      ) : null}
-      {evidence.kind === "fields" ? (
-        <dl className="trace-evidence-fields">
-          {evidence.fields.map((field) => (
-            <div key={field.key}>
-              <dt>{field.key}</dt>
-              <dd className={field.code ? "code" : ""}>{field.value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {evidence.kind === "terminal" ? <pre className="trace-evidence-terminal">{evidence.text}</pre> : null}
-      {evidence.kind === "text" ? <p className="trace-evidence-text">{evidence.text}</p> : null}
-      {evidence.hiddenContextCount > 0 ? (
-        <p className="trace-evidence-folded"><strong>{evidence.hiddenContextCount}</strong> {t.hiddenContext}</p>
-      ) : null}
-      {evidence.hiddenFieldCount > 0 ? (
-        <p className="trace-evidence-folded"><strong>{evidence.hiddenFieldCount}</strong> {t.hiddenFields}</p>
-      ) : null}
-      {evidence.truncated ? <p className="trace-evidence-warning">{t.truncatedEvidence}</p> : null}
-      {evidence.structured ? (
-        <details className="trace-evidence-raw">
-          <summary>{t.rawData}</summary>
-          <pre>{formatTraceEvidence(value)}</pre>
-        </details>
-      ) : null}
-    </section>
-  );
-}
-
-function TraceRuler({ duration }: { duration: number }) {
-  return (
-    <div className="trace-ruler" aria-hidden="true">
-      <span />
-      <div>{[0, 0.25, 0.5, 0.75, 1].map((part) => <i key={part}>{formatDuration(duration * part)}</i>)}</div>
-      <span />
-    </div>
-  );
-}
-
-function TraceConnectState({ title, body, endpointLabel }: { title: string; body: string; endpointLabel: string }) {
-  return (
-    <section className="migration-state">
-      <div className="migration-mark" aria-hidden="true"><img src="/openflywheel-mark.svg" alt="" /></div>
-      <div><h2>{title}</h2><p>{body}</p></div>
-      <div className="endpoint-code"><span>{endpointLabel}</span><code>/v1/otlp/v1/traces</code></div>
-    </section>
-  );
-}
-
-function TraceDetailLoading({ label }: { label: string }) {
-  return <div className="trace-detail-loading" role="status"><span>{label}</span><i /><i /><i /><i /></div>;
+function RelativeTime({ value, locale }: { value: string; locale: Locale }) {
+  const ts = new Date(value).getTime();
+  if (!Number.isFinite(ts)) return <time>—</time>;
+  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  let label: string;
+  if (diffSec < 60) label = locale === "zh" ? "刚刚" : "now";
+  else if (diffSec < 3600) label = `${Math.floor(diffSec / 60)}m`;
+  else if (diffSec < 86400) label = `${Math.floor(diffSec / 3600)}h`;
+  else label = `${Math.floor(diffSec / 86400)}d`;
+  return <time dateTime={value} title={value} className="mono">{label}</time>;
 }
 
 function TraceTime({ value, locale }: { value: string; locale: Locale }) {
-  return <time dateTime={value}>{new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value))}</time>;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return <time className="mono">—</time>;
+  return (
+    <time dateTime={value} className="meta-stat mono">
+      {new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(date)}
+    </time>
+  );
 }
 
 function formatDuration(value: number) {
-  if (value < 1000) return `${Math.max(0, Math.round(value))} ms`;
-  if (value < 60_000) return `${(value / 1000).toFixed(1)} s`;
+  if (!Number.isFinite(value) || value <= 0) return "0 ms";
+  if (value < 1000) return `${Math.round(value)} ms`;
+  if (value < 60_000) return `${(value / 1000).toFixed(value < 10_000 ? 2 : 1)} s`;
   return `${(value / 60_000).toFixed(1)} min`;
 }

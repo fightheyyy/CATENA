@@ -2,11 +2,16 @@ import type { StudioAgent, FlywheelRun, DatasetVersion } from "./types";
 import type {
   ApiToken,
   AgentTraceWindow,
+  DetectorRule,
   RegisteredAgent,
   RegisteredAgentConnection,
   AnalysisJob,
   AnalysisModelSettings,
   Session,
+  SignalDetector,
+  SignalStateRecord,
+  SignalTriageStatus,
+  SignalsResponse,
   TraceDetail,
   TraceSummary,
   WorkspaceData,
@@ -75,6 +80,7 @@ export const api = {
  evaluationCases: () => request<{cases:{id:string}[]}>("/v1/evaluation-cases"),
   session: () => request<Session>("/v1/auth/session"),
   logout: () => request<void>("/v1/auth/logout", { method: "POST" }),
+  systemStatus: (signal?: AbortSignal) => request<import("./types").SystemStatus>("/v1/system/status", { signal }),
   workspace: async (route: Route, signal: AbortSignal): Promise<Partial<WorkspaceData>> => {
     const resources = routeResources[route];
     const reads = resources.map(async (resource) => {
@@ -103,6 +109,33 @@ export const api = {
   },
   trace: (traceID: string, signal?: AbortSignal) => request<TraceDetail>(`/v1/traces/${encodeURIComponent(traceID)}`, { signal }),
   traces: (limit = 100, signal?: AbortSignal) => request<{ available: boolean; traces: TraceSummary[] }>(`/v1/traces?limit=${limit}`, { signal }),
+  signals: (agentID?: string, signal?: AbortSignal) =>
+    request<SignalsResponse>(
+      agentID ? `/v1/signals?agent_id=${encodeURIComponent(agentID)}` : "/v1/signals",
+      { signal },
+    ),
+  updateSignalStatus: (signalID: string, status: SignalTriageStatus, note = "") =>
+    request<SignalStateRecord>(`/v1/signals/${encodeURIComponent(signalID)}/status`, {
+      method: "POST",
+      body: JSON.stringify({ status, note }),
+    }),
+  detectors: (signal?: AbortSignal) =>
+    request<{ detectors: SignalDetector[] }>("/v1/detectors", { signal }),
+  createDetector: (input: { name: string; severity: string; description?: string; rule: DetectorRule }) =>
+    request<SignalDetector>("/v1/detectors", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateDetector: (
+    detectorID: string,
+    patch: { enabled?: boolean; severity?: string; name?: string; description?: string; rule?: DetectorRule },
+  ) =>
+    request<SignalDetector>(`/v1/detectors/${encodeURIComponent(detectorID)}`, {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+  deleteDetector: (detectorID: string) =>
+    request<void>(`/v1/detectors/${encodeURIComponent(detectorID)}`, { method: "DELETE" }),
   agentTraces: (agentID: string, windowStart: string, windowEnd: string, limit = 100, signal?: AbortSignal) => {
     const query = new URLSearchParams({
       from: windowStart,
@@ -141,9 +174,17 @@ export const api = {
     await request<unknown>("/v1/analysis-jobs", { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify({ pipeline: job.pipeline, previous_job_id: job.job_id, objective }) }),
   ),
-  startTraceAnalysis: async (traceID: string, idempotencyKey: string, definitionID?: string) => normalizeAnalysisJob(
-    await request<unknown>("/v1/analysis-jobs", { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
-      body: JSON.stringify({ pipeline: "analyze", trace_id: traceID, agent_definition_id: definitionID }) }),
+  startTraceAnalysis: async (traceID: string, idempotencyKey: string, definitionID?: string, objective?: string) => normalizeAnalysisJob(
+    await request<unknown>("/v1/analysis-jobs", {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({
+        pipeline: "analyze",
+        trace_id: traceID,
+        agent_definition_id: definitionID,
+        ...(objective?.trim() ? { objective: objective.trim() } : {}),
+      }),
+    }),
   ),
   startAgentAnalysisJob: async (
     agentID: string,

@@ -13,7 +13,7 @@ export const routeResources: Record<Route, Array<keyof typeof workspaceResources
   issues: ["agents", "analysisJobs"], datasets: ["analysisJobs"], versions: ["agents", "analysisJobs"],
   home: ["agents", "traces", "analysisJobs"],
   assistant: ["agents", "traces", "analysisJobs"],
-  agents: ["agents"], apiKeys: ["agents"], traces: ["agents", "traces"],
+  agents: ["agents"], apiKeys: ["agents"], traces: ["agents", "traces"], signals: ["agents", "traces", "analysisJobs"],
   evolution: ["agents", "analysisJobs"], settings: [],
 };
 

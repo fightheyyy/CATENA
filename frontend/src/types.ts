@@ -12,13 +12,29 @@ export type Session = {
   user: User | null;
 };
 
+export type HarnessBrainTurns = {
+  queued: number;
+  running: number;
+  completed: number;
+  failed: number;
+  unsafe_side_effect_blocked: number;
+  active_workers: number;
+};
+
+export type HarnessStatus = {
+  mode: string;
+  sandbox_policy: string;
+  brain_turns: HarnessBrainTurns;
+};
+
 export type SystemStatus = {
   status: string;
-  auth_mode: string;
-  edge_ingest: string;
-  analysis_protocol: string;
-  analysis_engine: string;
-  trace_store: string;
+  auth_mode?: string;
+  edge_ingest?: string;
+  analysis_protocol?: string;
+  analysis_engine?: string;
+  trace_store?: string;
+  harness?: HarnessStatus;
 };
 
 export type AnalysisModelSettings = {
@@ -175,4 +191,101 @@ export type StudioAgent = {
 };
 export type FlywheelRun = {
  id: string; state: string; analysis_job_id: string; improvement_job_id: string; error?: string;
+};
+
+export type SignalSeverity = "critical" | "high" | "medium";
+
+export type SignalTriageStatus = "open" | "ignored" | "resolved";
+
+export type SignalStage =
+  | "open"
+  | "investigating"
+  | "diagnosed"
+  | "evaluating"
+  | "review_required"
+  | "adopted"
+  | "regressed"
+  | "resolved"
+  | "ignored";
+
+export type DetectorRule = {
+  min_repeats?: number;
+  tool_pattern?: string;
+  exit_code?: string;
+  output_pattern?: string;
+};
+
+export type SignalDetector = {
+  id: string;
+  name: string;
+  category: string;
+  severity: SignalSeverity | string;
+  description: string;
+  hit_count: number;
+  enabled?: boolean;
+  builtin?: boolean;
+  rule?: DetectorRule;
+};
+
+export type SignalTrendBucket = {
+  label: string;
+  count: number;
+};
+
+export type SignalStateRecord = {
+  signal_id: string;
+  status: SignalTriageStatus;
+  note?: string;
+  resolved_at?: string;
+  updated_at: string;
+};
+
+export type FailureSignal = {
+  id: string;
+  fingerprint: string;
+  detector_id: string;
+  category: string;
+  severity: SignalSeverity;
+  title: string;
+  signature: string;
+  agent_id: string;
+  agent_name: string;
+  tool_name?: string;
+  exit_code?: string;
+  occurrence_count: number;
+  affected_traces: number;
+  first_seen_at: string;
+  last_seen_at: string;
+  latest_trace_id: string;
+  sample_span_id?: string;
+  sample_input?: string;
+  sample_error?: string;
+  trace_ids: string[];
+  linked_job_id?: string;
+  linked_job_state?: string;
+  stage: SignalStage;
+  triage_status?: SignalTriageStatus;
+  triage_note?: string;
+  resolved_at?: string;
+  regressed?: boolean;
+  trend_buckets?: SignalTrendBucket[];
+  recommended_objective: string;
+};
+
+export type SignalsSummary = {
+  total_signals: number;
+  critical_count: number;
+  high_count: number;
+  regressed_count?: number;
+  failing_traces: number;
+  scanned_traces: number;
+  error_rate?: number;
+  p95_duration_ms?: number;
+};
+
+export type SignalsResponse = {
+  available: boolean;
+  signals: FailureSignal[];
+  detectors: SignalDetector[];
+  summary: SignalsSummary;
 };

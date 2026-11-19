@@ -2,6 +2,7 @@ export const primaryNavigationRoutes = ["traces", "reports", "connections"] as c
 
 export const routePaths = {
   traces: "/traces",
+  signals: "/signals",
   reports: "/reports",
   connections: "/connections",
   studio: "/studio",
@@ -29,14 +30,14 @@ export function readNavigation(location: { pathname: string; search: string }) {
 
 export function navigationURL(route: Route, selection: EvidenceSelection = {}) {
   const query = new URLSearchParams();
-  if (selection.agentID && ["home", "agents", "assistant", "traces", "evolution", "studio", "reports"].includes(route)) query.set("agent", selection.agentID);
+  if (selection.agentID && ["home", "agents", "assistant", "traces", "signals", "evolution", "studio", "reports"].includes(route)) query.set("agent", selection.agentID);
   if (selection.traceID && route === "traces") query.set("trace", selection.traceID);
   if (selection.jobID && ["home", "issues", "evolution", "versions", "reports"].includes(route)) query.set("job", selection.jobID);
   return routePaths[route === "assistant" ? "studio" : route] + (query.size ? `?${query}` : "");
 }
 
 export function navigationModule(route: Route): "traces" | "reports" | "connections" {
-  if (["traces", "agents"].includes(route)) return "traces";
+  if (["traces", "signals", "agents"].includes(route)) return "traces";
   if (["reports", "issues", "datasets", "evolution", "versions", "home"].includes(route)) return "reports";
   return "connections";
 }
