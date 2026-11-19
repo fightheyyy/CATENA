@@ -1,0 +1,207 @@
+{
+  "environment": "real local DSH and model on Harbor Docker; isolated Codex App Server; Collector/Kafka/ClickHouse/PostgreSQL",
+  "review_method": "explicit local API submission by acceptance automation, no human production approval",
+  "analysis_job_id": "analysis-job-1794685017176-d5c62c9a1dd44620",
+  "trace_id": "d157784eab22406ea46aa7c892901224",
+  "analysis_evidence_refs": [
+    "d157784eab22406ea46aa7c892901224",
+    "d157784eab22406ea46aa7c892901224/85107dc120f44c45"
+  ],
+  "dataset_id": "1861d3c5bc235ae7b7152b12351c28d7f283a255ee59b9c2f2730586561cfd0b",
+  "experiment_job_id": "analysis-job-1794685242925-1207bceb817ed1c6",
+  "artifact_id": "artifact-ee1d2102740c7c2be155771b67dce4ee",
+  "case_fingerprints": {
+    "train": "ba8d9079f6b85facb2146d065a9ecd87aeaabdefc01b36f1235bf1013789411b",
+    "validation": "c6929d0e9586b321d6021200d3424b9ffd496380afd5621a402171363e58ac97"
+  },
+  "compare": [
+    {
+      "case_id": "train",
+      "baseline": {
+        "id": "a7c73d83f5154bc9be098de1991c1dad",
+        "phase": "validation",
+        "valid": true,
+        "case_id": "train",
+        "rewards": {
+          "reward": 0
+        },
+        "seconds": 39.237343,
+        "cost_usd": null,
+        "tool_calls": 0,
+        "artifact_dir": "a7c73d83f5154bc9be098de1991c1dad/train__ruQUVXo",
+        "candidate_id": "9cceabee31446dcd9f6c1486ac5826700fd14d404d5bae30f3bc7e34166e4fa5",
+        "input_tokens": 32,
+        "output_tokens": 5,
+        "result_sha256": "adcd12be98aaf7b65f4ac77dc4df9a3d182bfb006bc264a4962c7d9527d08971",
+        "deliverable_sha256": {
+          "/tmp/openflywheel-answer.txt": "0ff8adc2196507621020ad7f35ece472ffe3af31b671e9c015ad7aa5d25ef8e3"
+        },
+        "nonzero_command_exits": null
+      },
+      "held_out": false,
+      "candidate": {
+        "id": "196f3b845f4a4e80a0a885767ebbc06a",
+        "phase": "validation",
+        "valid": true,
+        "case_id": "train",
+        "rewards": {
+          "reward": 1
+        },
+        "seconds": 24.559752,
+        "cost_usd": null,
+        "tool_calls": 0,
+        "artifact_dir": "196f3b845f4a4e80a0a885767ebbc06a/train__FUZt2yY",
+        "candidate_id": "0676780902978ea0ea56ab686c992e857d357e89f51f3cea3c1a85275c33b323",
+        "input_tokens": 50,
+        "output_tokens": 3,
+        "result_sha256": "7bf0f079bd281a9ec808e0caa1913bb62cfeb2d176a24448e18ea46de7b2cc3f",
+        "deliverable_sha256": {
+          "/tmp/openflywheel-answer.txt": "052d99ea8f31a3741b672cf7063d40ed4c19358181ae58aad0b29aad7f3c4b2a"
+        },
+        "nonzero_command_exits": null
+      },
+      "regressed_metrics": []
+    },
+    {
+      "case_id": "validation",
+      "baseline": {
+        "id": "60ae3abd167f416cb53d76cf25b7017e",
+        "phase": "validation",
+        "valid": true,
+        "case_id": "validation",
+        "rewards": {
+          "reward": 0
+        },
+        "seconds": 70.663608,
+        "cost_usd": null,
+        "tool_calls": 0,
+        "artifact_dir": "60ae3abd167f416cb53d76cf25b7017e/validation__vGMWqab",
+        "candidate_id": "9cceabee31446dcd9f6c1486ac5826700fd14d404d5bae30f3bc7e34166e4fa5",
+        "input_tokens": 32,
+        "output_tokens": 5,
+        "result_sha256": "8e9cdeeac83d80a25a6f58bc434247ce6e175dea0b62c82693ea810cc9409481",
+        "deliverable_sha256": {
+          "/tmp/openflywheel-answer.txt": "56e61dcab2fe615c076efe1d832bea5a660778af79062b409c1de144e7356c48"
+        },
+        "nonzero_command_exits": null
+      },
+      "held_out": true,
+      "candidate": {
+        "id": "8df6f48abcdc46ec9d98d479065518c7",
+        "phase": "validation",
+        "valid": true,
+        "case_id": "validation",
+        "rewards": {
+          "reward": 1
+        },
+        "seconds": 43.484952,
+        "cost_usd": null,
+        "tool_calls": 0,
+        "artifact_dir": "8df6f48abcdc46ec9d98d479065518c7/validation__MpbuzNn",
+        "candidate_id": "0676780902978ea0ea56ab686c992e857d357e89f51f3cea3c1a85275c33b323",
+        "input_tokens": 50,
+        "output_tokens": 3,
+        "result_sha256": "bff605d143af0bf773812c9fa29bef858c4927b40cf74925707efc826a522ecc",
+        "deliverable_sha256": {
+          "/tmp/openflywheel-answer.txt": "56b9fbe6dffd39e62b45534486ac625d25a8acdf1ead74bd467a74cafdfc0d20"
+        },
+        "nonzero_command_exits": null
+      },
+      "regressed_metrics": []
+    }
+  ],
+  "review": {
+    "artifact_id": "artifact-ee1d2102740c7c2be155771b67dce4ee",
+    "decision": "adopt",
+    "reason": "Local acceptance only. Both independent comparisons passed the exact-output verifier. No production deployment.",
+    "reviewer": "local",
+    "created_at": "2026-11-14T19:45:53.312188Z"
+  },
+  "exports": [
+    {
+      "artifact_id": "artifact-ee1d2102740c7c2be155771b67dce4ee",
+      "content_sha256": "d4212ff9a4e5158e2f194a43e0fefffeb9ebbc5fc2f35c57fc3ae8679439c1dd",
+      "exported_at": "2026-11-14T19:45:53.399762Z",
+      "job_id": "analysis-job-1794685242925-1207bceb817ed1c6",
+      "recorded_by": "local",
+      "version": "candidate",
+      "version_id": "0676780902978ea0ea56ab686c992e857d357e89f51f3cea3c1a85275c33b323"
+    },
+    {
+      "artifact_id": "artifact-ee1d2102740c7c2be155771b67dce4ee",
+      "content_sha256": "dfae4a8a0eccb1e7ec9b3506d5dee55016200b535d8cb492ff1e2abdd6cecd8c",
+      "exported_at": "2026-11-14T19:45:53.435339Z",
+      "job_id": "analysis-job-1794685242925-1207bceb817ed1c6",
+      "recorded_by": "local",
+      "version": "baseline",
+      "version_id": "9cceabee31446dcd9f6c1486ac5826700fd14d404d5bae30f3bc7e34166e4fa5"
+    }
+  ],
+  "dsh_version": "0.2.2-rc.3",
+  "codex_version": "0.160.0",
+  "harbor_version": "0.23.0",
+  "preliminary_operator_prompt_comparison": {
+    "baseline_id": "9cceabee31446dcd9f6c1486ac5826700fd14d404d5bae30f3bc7e34166e4fa5",
+    "candidate_id": "148b83989f08a892e5771a06cb6c7cecd43855729709a3616a6d935656706f50",
+    "pairs": [
+      {
+        "case": "train",
+        "sha256": "ba8d9079f6b85facb2146d065a9ecd87aeaabdefc01b36f1235bf1013789411b",
+        "baseline": {
+          "trial": "2914dbb7ab714b5d8cb627341b2da6c6",
+          "reward": {
+            "reward": 0.0
+          },
+          "digest": "d3d420d2b4244e60e595d9cf78e2695f89b94a75b28ca90b657156401254d747",
+          "tokens": [
+            32,
+            5
+          ]
+        },
+        "candidate": {
+          "trial": "4f227590e9154d56a82f4a9419b602d0",
+          "reward": {
+            "reward": 1.0
+          },
+          "digest": "109902faf4669f7980e1921bb8792a6bb59664a43ab04b845f64317336d6a539",
+          "tokens": [
+            49,
+            3
+          ]
+        }
+      },
+      {
+        "case": "validation",
+        "sha256": "c6929d0e9586b321d6021200d3424b9ffd496380afd5621a402171363e58ac97",
+        "baseline": {
+          "trial": "a4104a81e59944e68b315cac06276000",
+          "reward": {
+            "reward": 0.0
+          },
+          "digest": "2253db0c68a0eb0fdd4e8bdd70f1a533ccf7eb21274955cd894f059618164947",
+          "tokens": [
+            32,
+            5
+          ]
+        },
+        "candidate": {
+          "trial": "d0efef6397e5431bb0da1b5e7430bf0b",
+          "reward": {
+            "reward": 1.0
+          },
+          "digest": "b52adbd52b0117af9de960f52552a0693451fd54b2649fb147f1ff4b46f22c18",
+          "tokens": [
+            49,
+            3
+          ]
+        }
+      }
+    ]
+  },
+  "baseline_observation": {
+    "trial_id": "0d5eb86633854c66bedb716e8105ff75",
+    "verifier_reward": 0,
+    "trace_export": "Acceptance script emitted an OTLP span from the real Harbor trial result."
+  },
+  "migration_check": "Archive existing hosting schema and preserve a seeded historical row and public job table."
+}

@@ -102,8 +102,8 @@ class HarborEvaluator:
         from harbor.models.trial.config import AgentConfig, EnvironmentConfig, TaskConfig
         from harbor.models.trial.paths import TrialPaths
 
+        from .dsh_agent import CREDENTIALS
         from .evidence import read_deliverables, read_trajectory
-        from .harbor_agent import CREDENTIALS
 
         case = self.cases[case_id]
         if task_digest(case.path) != case.sha256:
@@ -116,6 +116,7 @@ class HarborEvaluator:
             )
         }
         # No default/shared provider: use the owner model, pinned runtime and low effort.
+        agent = "catena_engine.evaluation.dsh_agent:DSHAgent"
         config = JobConfig(
             job_name=trial_id,
             jobs_dir=self.output,
@@ -126,14 +127,11 @@ class HarborEvaluator:
             environment=EnvironmentConfig(type="docker", delete=True, override_cpus=1, override_memory_mb=1024),
             agents=[
                 AgentConfig(
-                    import_path="catena_engine.evaluation.harbor_agent:RSICodex",
+                    import_path=agent,
                     model_name=self.model.model,
                     kwargs={
                         "credential_ref": trial_id,
                         "harness_files": dict(candidate.files),
-                        "version": "0.160.0",
-                        "reasoning_effort": "low",
-                        "web_search": "disabled",
                     },
                 )
             ],

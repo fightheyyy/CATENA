@@ -88,7 +88,7 @@ export async function withLedgerLock<T>(rolloutFile: string, callback: () => Pro
       await wait(50);
     }
   }
-  if (!handle) throw new Error(`could not acquire Catena rollout state lock ${lockFile}`);
+  if (!handle) throw new Error(`could not acquire OpenFlywheel rollout state lock ${lockFile}`);
   try {
     return await callback();
   } finally {

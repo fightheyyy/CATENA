@@ -20,19 +20,38 @@ const completed = { ...baseJob, state: "completed", artifacts: [{id:"artifact-fi
  evidence_refs:baseJob.source_trace_ids,payload:{files:{"AGENTS.md":"Inspect evidence before acting."}},provenance:{evaluation:[{fixture:true,valid:false,error:"No real verifier executed"}]},validation_status:"unverified",created_at:now}] };
 
 export async function fixtureServer(overrides = {}) {
-  const state = { requests: [], agents: [structuredClone(agent)], jobComplete: false, jobs: true,
+  const state = { requests: [], definitions: [], modelConfigured: false, agents: [structuredClone(agent)], jobComplete: false, jobs: true,
     jobCancelRequested: false, jobCancelled: false, failCancel: false,
     connected: false, failAgents: false, failConnection: false, failTrace: false, emptyTraces: false,
     holdAgents: false, heldClosed: false, failTraceList: false, failJobs: false,
     traces: structuredClone(traces), completedJob: structuredClone(completed),
     ...overrides };
-  const currentJob = () => state.jobCancelled ? { ...baseJob, state: "cancelled", cancel_requested: true }
-    : state.jobComplete ? state.completedJob : { ...baseJob, cancel_requested: state.jobCancelRequested };
+  const currentJob = () => {
+    const job = state.jobCancelled ? { ...baseJob, state: "cancelled", cancel_requested: true }
+      : state.jobComplete ? state.completedJob : { ...baseJob, cancel_requested: state.jobCancelRequested };
+    return state.analysisInput ? { ...job, pipeline: "analyze", agent_definition: state.analysisDefinition,
+      source_kind: "trace", source_agent_id: undefined, source_trace_id: state.analysisInput.trace_id,
+      source_trace_ids: [state.analysisInput.trace_id], evidence_pack: { trace_summary: state.traces.find(trace => trace.trace_id === state.analysisInput.trace_id) } } : job;
+  };
   const json = (res, value, status = 200) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(value)); };
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url, "http://localhost").pathname;
     if (pathname.startsWith("/v1/")) {
       state.requests.push({ path: pathname, method: req.method });
+      if (pathname === "/v1/agent-definitions" && req.method === "GET") return json(res, { agents: state.definitions });
+      if (pathname.startsWith("/v1/agent-definitions") && ["POST", "PUT"].includes(req.method)) {
+        let raw = ""; for await (const chunk of req) raw += chunk;
+        const value = JSON.parse(raw);
+        const saved = { ...value, id: value.id || "definition-fixture", revision: value.revision + 1 };
+        state.definitions = [saved, ...state.definitions.filter(item => item.id !== saved.id)];
+        return json(res, saved, req.method === "POST" ? 201 : 200);
+      }
+      if (pathname === "/v1/analysis-jobs" && req.method === "POST") {
+        let raw = ""; for await (const chunk of req) raw += chunk;
+        state.analysisInput = JSON.parse(raw);
+        state.analysisDefinition = structuredClone(state.definitions.find(item => item.id === state.analysisInput.agent_definition_id) ?? null);
+        return json(res, currentJob(), 202);
+      }
       if (pathname === "/v1/auth/session") return json(res, { authenticated: true, mode: "local", user: null });
       if (pathname === "/v1/agents" && req.method === "POST") {
         let raw = "";
@@ -69,6 +88,7 @@ export async function fixtureServer(overrides = {}) {
           input: summary.input_preview, output: `完成 ${id}`,
           attributes: { "catena.node.kind": "turn", "catena.state": "ok" } }] });
       }
+      if (pathname === "/v1/datasets") return json(res, {datasets:[{id:"fixture-dataset",analysis_job_id:"job-fixture",train:{harbor_id:"fixture-case"},validation:{harbor_id:"validation"}}]});
       if (pathname === "/v1/evaluation-cases") return json(res, {cases:[{id:"fixture-case"}]});
       if (pathname === "/v1/analysis-jobs") return state.failJobs ? json(res, { detail: "Output query temporarily failed" }, 503) : json(res, { analysis_jobs: state.jobs ? [currentJob()] : [] });
       if (pathname === "/v1/analysis-jobs/job-fixture/reviews" && req.method === "POST") {
@@ -83,7 +103,7 @@ export async function fixtureServer(overrides = {}) {
         state.jobCancelRequested = true;
         return json(res, currentJob());
       }
-      if (pathname === "/v1/me/llm-config") return json(res, { provider: "", base_url: "", model: "", api_key_configured: false, configured: false });
+      if (pathname === "/v1/me/llm-config") return json(res, { provider: "", base_url: "", model: "", api_key_configured: state.modelConfigured, configured: state.modelConfigured });
       if (pathname === "/v1/system/status") return json(res, { status: "ok", trace_store: "available" });
       // Unrelated legacy endpoints deliberately fail, exposing accidental global fan-out.
       return json(res, { detail: "Unrelated fixture endpoint is unavailable" }, 503);

@@ -194,7 +194,7 @@ describe("Codex canonical event graph", () => {
 });
 
 describe("Codex live hook", () => {
-  it("loads the Agent key and Catena URL from private plugin data", async () => {
+  it("loads the Agent key and OpenFlywheel URL from private plugin data", async () => {
     const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "catena-codex-plugin-data-"));
     temporaryDirectories.push(temporary);
     const sessions = path.join(temporary, "sessions/2026/08/14");
@@ -272,8 +272,8 @@ describe("Codex live hook", () => {
     try {
       const address = server.address() as { port: number };
       const environment = {
-        CATENA_API_KEY: "test-key",
-        CATENA_OTLP_ENDPOINT: `http://127.0.0.1:${address.port}/v1/traces`,
+        OPENFLYWHEEL_API_KEY: "test-key",
+        OPENFLYWHEEL_OTLP_ENDPOINT: `http://127.0.0.1:${address.port}/v1/traces`,
       };
       const input = {
         session_id: "22222222-2222-4222-8222-222222222222",
@@ -302,7 +302,7 @@ describe("Codex live hook", () => {
       const address = server.address() as { port: number };
       const result = await runCodexHook(
         { session_id: "22222222-2222-4222-8222-222222222222", transcript_path: copied },
-        { CATENA_API_KEY: "test-key", CATENA_OTLP_ENDPOINT: `http://127.0.0.1:${address.port}` },
+        { OPENFLYWHEEL_API_KEY: "test-key", OPENFLYWHEEL_OTLP_ENDPOINT: `http://127.0.0.1:${address.port}` },
       );
       expect(result.failed).toBe(14);
       await expect(fs.stat(ledgerPath(copied))).rejects.toMatchObject({ code: "ENOENT" });
@@ -334,8 +334,8 @@ describe("Codex live hook", () => {
     try {
       const address = server.address() as { port: number };
       const environment = {
-        CATENA_API_KEY: "test-key",
-        CATENA_OTLP_ENDPOINT: `http://127.0.0.1:${address.port}/v1/traces`,
+        OPENFLYWHEEL_API_KEY: "test-key",
+        OPENFLYWHEEL_OTLP_ENDPOINT: `http://127.0.0.1:${address.port}/v1/traces`,
       };
       const input = {
         session_id: "22222222-2222-4222-8222-222222222222",

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
-import type { TraceDetail, TraceSpan, TraceSummary, WorkspaceData } from "./types";
+import type { AnalysisJob, TraceDetail, TraceSpan, TraceSummary, WorkspaceData } from "./types";
 import {
   TRACE_STEP_PAGE_SIZE,
   boundedTraceSteps,
@@ -59,7 +59,7 @@ const traceCopy = {
     retry: "重试",
     detailFailed: "Trace 详情读取失败",
     traceUnavailable: "Trace 存储尚未配置",
-    traceUnavailableBody: "为 Catena Server 配置 ClickHouse 后，即可直接接收和查询 OTLP Trace。",
+    traceUnavailableBody: "为 CATENA Server 配置 ClickHouse 后，即可直接接收和查询 OTLP Trace。",
     noTraces: "等待第一条 Trace",
     noTracesBody: "前往「连接」复制 Agent 专属配置，开始上传 Trace。",
     endpoint: "OTLP Endpoint",
@@ -138,7 +138,7 @@ const traceCopy = {
     retry: "Retry",
     detailFailed: "Could not read Trace detail",
     traceUnavailable: "Trace storage is not configured",
-    traceUnavailableBody: "Configure ClickHouse for Catena Server to receive and query OTLP Traces directly.",
+    traceUnavailableBody: "Configure ClickHouse for CATENA Server to receive and query OTLP Traces directly.",
     noTraces: "Waiting for the first Trace",
     noTracesBody: "Open Connections to copy your Agent configuration and start uploading Traces.",
     endpoint: "OTLP Endpoint",
@@ -194,6 +194,7 @@ export function TraceExplorer({
   initialAgentID,
   initialTraceID,
   onSelectTrace,
+  onAnalysisStarted,
   refreshVersion,
   navigation,
 }: {
@@ -202,6 +203,7 @@ export function TraceExplorer({
   initialAgentID?: string;
   initialTraceID?: string;
   onSelectTrace: (agentID: string, traceID?: string) => void;
+  onAnalysisStarted: (job: AnalysisJob) => void;
   refreshVersion: string;
   navigation?: React.ReactNode;
 }) {
@@ -418,6 +420,7 @@ export function TraceExplorer({
                 locale={locale}
                 selectedSpanID={selectedSpanID}
                 onSelectSpan={setSelectedSpanID}
+                onAnalysisStarted={onAnalysisStarted}
                 onBack={() => {
                   setMobileDetailOpen(false);
                   window.requestAnimationFrame(() => {
@@ -473,6 +476,7 @@ function TraceDetailWorkspace({
   selectedSpanID,
   onSelectSpan,
   onBack,
+  onAnalysisStarted,
   agentName,
 }: {
   detail: TraceDetail;
@@ -480,9 +484,13 @@ function TraceDetailWorkspace({
   selectedSpanID: string;
   onSelectSpan: (spanID: string) => void;
   onBack: () => void;
+  onAnalysisStarted: (job: AnalysisJob) => void;
   agentName: string;
 }) {
   const t = traceCopy[locale];
+  const [investigating, setInvestigating] = useState(false);
+  const [investigationError, setInvestigationError] = useState("");
+  const investigationKey = useRef("");
   const spansByID = useMemo(() => new Map(detail.spans.map((span) => [span.span_id, span])), [detail.spans]);
   const semanticView = useMemo(() => buildTraceSemanticView(detail.spans), [detail.spans]);
   const hasCanonicalNarrative = semanticView.canonicalNodeCount > 0;
@@ -547,8 +555,21 @@ function TraceDetailWorkspace({
           <span className={detail.summary.error_count > 0 ? "has-error" : ""}>{detail.summary.error_count} {t.errors}</span>
           <span>{t.duration} {formatDuration(detail.summary.duration_ms)}</span>
           <TraceTime value={detail.summary.end_time} locale={locale} />
+          <button className="secondary-button compact" type="button" disabled={investigating} onClick={async () => {
+            setInvestigating(true);
+            setInvestigationError("");
+            investigationKey.current ||= crypto.randomUUID();
+            try {
+              onAnalysisStarted(await api.startTraceAnalysis(detail.summary.trace_id, investigationKey.current));
+            } catch (cause) {
+              setInvestigationError(String(cause));
+            } finally {
+              setInvestigating(false);
+            }
+          }}>{locale === "zh" ? "调查此 Trace" : "Investigate this trace"}</button>
         </div>
       </header>
+      {investigationError && <p role="alert">{investigationError}</p>}
       <section className="trace-execution">
         <div className="trace-lens-tabs" role="tablist" aria-label={t.execution}>
           {((hasCanonicalNarrative ? [
@@ -820,7 +841,7 @@ function TraceRuler({ duration }: { duration: number }) {
 function TraceConnectState({ title, body, endpointLabel }: { title: string; body: string; endpointLabel: string }) {
   return (
     <section className="migration-state">
-      <div className="migration-mark" aria-hidden="true"><img src="/catena-mark.svg" alt="" /></div>
+      <div className="migration-mark" aria-hidden="true"><img src="/openflywheel-mark.svg" alt="" /></div>
       <div><h2>{title}</h2><p>{body}</p></div>
       <div className="endpoint-code"><span>{endpointLabel}</span><code>/v1/otlp/v1/traces</code></div>
     </section>

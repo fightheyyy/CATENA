@@ -227,7 +227,7 @@ func TestDecodeOTLPJSONAcceptsCatenaRuntimeProtoJSONIDs(t *testing.T) {
 	span := decoded.Spans[0]
 	if span.TraceID != "00112233445566778899aabbccddeeff" ||
 		span.SpanID != "0011223344556677" || span.Input != "hello" {
-		t.Fatalf("unexpected Catena Runtime span: %+v", span)
+		t.Fatalf("unexpected OpenFlywheel Runtime span: %+v", span)
 	}
 }
 

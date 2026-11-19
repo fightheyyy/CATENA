@@ -61,18 +61,18 @@ func loadPercentile(v []float64, p float64) float64 {
 }
 
 // Opt-in only: this writes synthetic spans to an explicitly supplied test DB.
-// It never uses the production CATENA_CLICKHOUSE_DSN or private model keys.
+// It never uses the production OPENFLYWHEEL_CLICKHOUSE_DSN or private model keys.
 func TestTraceBackendLoadStudy(t *testing.T) {
-	if os.Getenv("CATENA_RUN_TRACE_LOAD_STUDY") != "1" {
+	if os.Getenv("OPENFLYWHEEL_RUN_TRACE_LOAD_STUDY") != "1" {
 		t.Skip("opt-in load study")
 	}
-	dsn := os.Getenv("CATENA_CLICKHOUSE_TEST_DSN")
+	dsn := os.Getenv("OPENFLYWHEEL_CLICKHOUSE_TEST_DSN")
 	if dsn == "" {
-		t.Fatal("CATENA_CLICKHOUSE_TEST_DSN required")
+		t.Fatal("OPENFLYWHEEL_CLICKHOUSE_TEST_DSN required")
 	}
-	out := os.Getenv("CATENA_TRACE_LOAD_REPORT")
+	out := os.Getenv("OPENFLYWHEEL_TRACE_LOAD_REPORT")
 	if out == "" {
-		t.Fatal("CATENA_TRACE_LOAD_REPORT required")
+		t.Fatal("OPENFLYWHEEL_TRACE_LOAD_REPORT required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()

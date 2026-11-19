@@ -3,7 +3,7 @@
   "updated": "2026-10-04",
   "account_scope": "all ClickHouse owner IDs were aggregated; no account-level split is used",
   "primary_source": {
-    "system": "Catena ClickHouse catena.catena_spans",
+    "system": "OpenFlywheel ClickHouse catena.catena_spans",
     "owners_included": 7,
     "rows_after_replacing_merge_tree_final": 93701,
     "unique_trace_span_pairs": 93682,

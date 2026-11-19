@@ -31,9 +31,9 @@ export async function writePluginCredentials(
 ): Promise<string> {
   const apiKey = credentials.apiKey.trim();
   const url = credentials.url.trim().replace(/\/$/, "");
-  if (!apiKey) throw new Error("Catena Agent API key is required");
+  if (!apiKey) throw new Error("OpenFlywheel Agent API key is required");
   if (!url || !["http:", "https:"].includes(new URL(url).protocol)) {
-    throw new Error("Catena URL must be an absolute HTTP(S) URL");
+    throw new Error("OpenFlywheel URL must be an absolute HTTP(S) URL");
   }
   await mkdir(pluginData, { recursive: true, mode: 0o700 });
   if (process.platform !== "win32") await chmod(pluginData, 0o700);
@@ -55,7 +55,7 @@ export async function writePluginCredentials(
 }
 
 function credentialsPath(environment: RuntimeEnvironment): string | undefined {
-  const explicit = environment.CATENA_CREDENTIALS_FILE?.trim();
+  const explicit = environment.OPENFLYWHEEL_CREDENTIALS_FILE?.trim();
   if (explicit) return explicit;
   const pluginData = environment.PLUGIN_DATA?.trim();
   return pluginData ? join(pluginData, "credentials.json") : undefined;
@@ -64,7 +64,7 @@ function credentialsPath(environment: RuntimeEnvironment): string | undefined {
 async function environmentWithCredentials(
   environment: RuntimeEnvironment,
 ): Promise<RuntimeEnvironment> {
-  if (environment.CATENA_API_KEY?.trim()) return environment;
+  if (environment.OPENFLYWHEEL_API_KEY?.trim()) return environment;
   const file = credentialsPath(environment);
   if (!file) return environment;
 
@@ -75,20 +75,20 @@ async function environmentWithCredentials(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return environment;
     throw error;
   }
-  if (!metadata.isFile()) throw new Error(`Catena credentials path is not a file: ${file}`);
+  if (!metadata.isFile()) throw new Error(`OpenFlywheel credentials path is not a file: ${file}`);
   if (process.platform !== "win32" && (metadata.mode & 0o077) !== 0) {
-    throw new Error(`Catena credentials must be readable only by the current user (chmod 600): ${file}`);
+    throw new Error(`OpenFlywheel credentials must be readable only by the current user (chmod 600): ${file}`);
   }
 
   const credentials = JSON.parse(await readFile(file, "utf-8")) as PluginCredentials;
   const apiKey = typeof credentials.api_key === "string" ? credentials.api_key.trim() : "";
-  if (!apiKey) throw new Error(`Catena credentials do not contain api_key: ${file}`);
+  if (!apiKey) throw new Error(`OpenFlywheel credentials do not contain api_key: ${file}`);
   const url = typeof credentials.url === "string" ? credentials.url.trim() : "";
   return {
     ...environment,
-    CATENA_API_KEY: apiKey,
-    ...(!environment.CATENA_URL?.trim() && !environment.CATENA_OTLP_ENDPOINT?.trim() && url
-      ? { CATENA_URL: url }
+    OPENFLYWHEEL_API_KEY: apiKey,
+    ...(!environment.OPENFLYWHEEL_URL?.trim() && !environment.OPENFLYWHEEL_OTLP_ENDPOINT?.trim() && url
+      ? { OPENFLYWHEEL_URL: url }
       : {}),
   };
 }
@@ -98,11 +98,11 @@ function wait(milliseconds: number): Promise<void> {
 }
 
 function debugEnabled(environment: RuntimeEnvironment): boolean {
-  return ["1", "true", "yes", "on"].includes((environment.CATENA_TRACE_DEBUG ?? "").toLowerCase());
+  return ["1", "true", "yes", "on"].includes((environment.OPENFLYWHEEL_TRACE_DEBUG ?? "").toLowerCase());
 }
 
 function exportOptions(environment: RuntimeEnvironment): ExportOptions | undefined {
-  const apiKey = environment.CATENA_API_KEY?.trim();
+  const apiKey = environment.OPENFLYWHEEL_API_KEY?.trim();
   if (!apiKey) return undefined;
   return {
     endpoint: endpointFromEnvironment(environment),
@@ -178,7 +178,7 @@ export async function importCodexRollout(
       : canonicalGraphJSON({ ...graph, traces });
   if (!options.upload) return { graph: { ...graph, traces }, output, uploaded: [], failed: [] };
   const exporter = exportOptions(await environmentWithCredentials(options.environment ?? process.env));
-  if (!exporter) throw new Error("CATENA_API_KEY is required for historical upload");
+  if (!exporter) throw new Error("OPENFLYWHEEL_API_KEY is required for historical upload");
   const result = await exportGraph(graph, exporter, traces);
   return { graph: { ...graph, traces }, output, ...result };
 }

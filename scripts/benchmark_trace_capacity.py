@@ -18,7 +18,7 @@ def main():
     targets=[int(x) for x in args.targets.split(',')]
     if any(x<100 or x%100 for x in targets):parser.error('targets must be positive multiples of 100 Span/s')
     env=os.environ.copy()
-    if not env.get('BARENA_TEST_DATABASE_URL'):parser.error('an isolated BARENA_TEST_DATABASE_URL is required')
+    if not env.get('OPENFLYWHEEL_TEST_DATABASE_URL'):parser.error('an isolated OPENFLYWHEEL_TEST_DATABASE_URL is required')
     env['GOMAXPROCS']='4'
     run=str(time.time_ns());out=ROOT/'artifacts/cloud-workspace/trace-capacity'/run;out.mkdir(parents=True)
     compose=['docker','compose','-p','catena-trace-study','-f',str(ROOT/'deploy/catena-mvp1/compose.yml'),'-f',str(ROOT/'deploy/catena-mvp1/compose.telemetry-test.yml')]
@@ -52,7 +52,7 @@ def main():
             cmd(active+['up','-d','--scale','otel-gateway=2','--scale','otel-consumer=2','clickhouse','otel-gateway','otel-consumer'])
             cmd(active+['restart','otel-consumer'])
             gateways=['http://'+cmd(['docker','port',cid,'4318/tcp']) for cid in cmd(active+['ps','-q','otel-gateway']).split()]
-            child=env.copy();child.update(CATENA_TRACE_CAPACITY='1',CATENA_CAPACITY_RPS=str(target//100),CATENA_CAPACITY_RUN=run+'-'+str(target),CATENA_CAPACITY_DSN=f'http://default:catena@127.0.0.1:8123/{db}?dial_timeout=5s',CATENA_CAPACITY_GATEWAYS=','.join(gateways),CATENA_CAPACITY_RESULT=str(out/(str(target)+'.json')))
+            child=env.copy();child.update(OPENFLYWHEEL_TRACE_CAPACITY='1',OPENFLYWHEEL_CAPACITY_RPS=str(target//100),OPENFLYWHEEL_CAPACITY_RUN=run+'-'+str(target),OPENFLYWHEEL_CAPACITY_DSN=f'http://default:catena@127.0.0.1:8123/{db}?dial_timeout=5s',OPENFLYWHEEL_CAPACITY_GATEWAYS=','.join(gateways),OPENFLYWHEEL_CAPACITY_RESULT=str(out/(str(target)+'.json')))
             print(time.strftime('%H:%M:%S'),'target',target,flush=True)
             with (out/(str(target)+'.log')).open('w') as log:
                 p=subprocess.run([str(out/'capacity.test'),'-test.v','-test.count=1','-test.timeout=5m','-test.run=^TestTraceCollectorCapacity$'],cwd=ROOT/'backend',env=child,stdout=log,stderr=subprocess.STDOUT,timeout=330)

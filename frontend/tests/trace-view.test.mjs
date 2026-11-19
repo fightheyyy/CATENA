@@ -298,7 +298,7 @@ test("Agent semantic lens separates useful steps from Runtime internals", () => 
   assert.equal(traceSpanSemanticKind(internal), "internal");
 });
 
-test("Catena canonical states keep failed tools visible in both tool and error lenses", () => {
+test("CATENA canonical states keep failed tools visible in both tool and error lenses", () => {
   const turn = span({
     span_id: "canonical-turn",
     parent_span_id: "",

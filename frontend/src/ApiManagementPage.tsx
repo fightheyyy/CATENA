@@ -9,10 +9,10 @@ type Locale = "zh" | "en";
 
 const apiCopy = {
   zh: {
-    title: "连接",
-    body: "把日常使用的 Agent 连接到这里，让经历开始积累。",
-    llmTitle: "分析模型",
-    llmBody: "连接你自己的模型，用于分析 Trace、提炼产出。API Key 保存后不再展示。",
+    title: "Connections",
+    body: "这里接入你已有的业务或编码 Agent，收集它的运行记录。负责调查和改进它的分析 Agent，在 Agent Studio 创建。",
+    llmTitle: "分析 Agent 使用的模型服务",
+    llmBody: "供 Agent Studio 中的分析 Agent 使用。目标 Agent 继续使用它自己的模型配置。API Key 保存后不再展示。",
     llmProvider: "Provider",
     llmBaseURL: "Base URL",
     llmModel: "Model",
@@ -30,15 +30,15 @@ const apiCopy = {
     llmClear: "清除配置",
     llmConfirmClear: "确认清除",
     llmCleared: "LLM 配置已清除。",
-    createTitle: "接入新 Agent",
-    agentName: "Agent 名称",
+    createTitle: "接入目标 Agent",
+    agentName: "目标 Agent 名称",
     placeholder: "例如：我的 Codex",
     create: "生成接入密钥",
     creating: "正在生成",
     created: "密钥已生成，可从对应行复制。",
     endpoints: "接收地址",
     otlp: "OTLP Trace",
-    keys: "Agent 接入",
+    keys: "已接入的目标 Agent",
     keysBody: "撤销密钥只会停止后续上传，Agent 与历史数据会继续保留。",
     empty: "还没有接入 Agent。",
     connected: "接入正常",
@@ -56,9 +56,9 @@ const apiCopy = {
   },
   en: {
     title: "Connections",
-    body: "Connect the Agents you work with and give their history a home.",
-    llmTitle: "Analysis model",
-    llmBody: "Connect your own model to analyze Traces and create reusable outputs. API keys are never shown after saving.",
+    body: "Connect an existing business or coding Agent to collect its execution records. Create the analysis Agent that investigates it in Agent Studio.",
+    llmTitle: "Model service for analysis Agents",
+    llmBody: "Used by analysis Agents in Agent Studio. Target Agents retain their own model configuration. API keys are never shown after saving.",
     llmProvider: "Provider",
     llmBaseURL: "Base URL",
     llmModel: "Model",
@@ -76,15 +76,15 @@ const apiCopy = {
     llmClear: "Clear configuration",
     llmConfirmClear: "Confirm clear",
     llmCleared: "LLM configuration cleared.",
-    createTitle: "Connect a new Agent",
-    agentName: "Agent name",
+    createTitle: "Connect a target Agent",
+    agentName: "Target Agent name",
     placeholder: "For example: My Codex",
     create: "Generate ingest key",
     creating: "Generating",
     created: "Key generated. Copy it from the corresponding row.",
     endpoints: "Ingest endpoint",
     otlp: "OTLP Trace",
-    keys: "Agent connections",
+    keys: "Connected target Agents",
     keysBody: "Revoking a key stops future ingestion. The Agent and its historical data remain available.",
     empty: "No Agent connected yet.",
     connected: "Ingest active",
@@ -294,7 +294,7 @@ export function ApiManagementPage({ locale, workspace, onRefresh, onOpenAgent }:
 
   return (
     <section className="page api-page">
-      <header className="page-header"><h1>{t.title}</h1></header>
+      <header className="module-heading"><div><h1>{t.title}</h1><p>{t.body}</p></div></header>
 
       <section className="api-create-section">
         <h2>{t.createTitle}</h2>

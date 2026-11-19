@@ -1,0 +1,9 @@
+FROM oven/bun@sha256:d1d312ea67533ef99807c10b89a0259b233a1559850a1a8e590998497a600e89
+WORKDIR /opt/openflywheel-brain
+COPY engine/brain/package.json engine/brain/bun.lock ./
+RUN bun install --frozen-lockfile --production
+COPY engine/brain/*.ts ./
+COPY engine/brain/profiles ./profiles
+COPY engine/brain/skills ./skills
+USER bun
+CMD ["bun", "worker.ts"]

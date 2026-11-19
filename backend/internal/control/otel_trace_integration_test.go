@@ -17,9 +17,9 @@ import (
 
 func otelIntegrationStore(t *testing.T) *ClickHouseTraceStore {
 	t.Helper()
-	dsn := os.Getenv("CATENA_OTEL_TEST_DSN")
+	dsn := os.Getenv("OPENFLYWHEEL_OTEL_TEST_DSN")
 	if dsn == "" {
-		t.Skip("CATENA_OTEL_TEST_DSN is not configured")
+		t.Skip("OPENFLYWHEEL_OTEL_TEST_DSN is not configured")
 	}
 	s, e := OpenOTelTraceStore(context.Background(), dsn)
 	if e != nil {
@@ -30,9 +30,9 @@ func otelIntegrationStore(t *testing.T) *ClickHouseTraceStore {
 }
 func otelIntegrationSink(t *testing.T) *CollectorTraceSink {
 	t.Helper()
-	endpoint := strings.Split(os.Getenv("CATENA_OTEL_TEST_GATEWAYS"), ",")[0]
+	endpoint := strings.Split(os.Getenv("OPENFLYWHEEL_OTEL_TEST_GATEWAYS"), ",")[0]
 	if endpoint == "" {
-		t.Fatal("CATENA_OTEL_TEST_GATEWAYS is required")
+		t.Fatal("OPENFLYWHEEL_OTEL_TEST_GATEWAYS is required")
 	}
 	s, e := NewCollectorTraceSink(endpoint)
 	if e != nil {
@@ -55,7 +55,7 @@ func otelWait(t *testing.T, f func() bool) {
 func TestOTelExporterGoldenParityAndReplay(t *testing.T) {
 	reader := otelIntegrationStore(t)
 	sink := otelIntegrationSink(t)
-	legacy, e := OpenClickHouseTraceStore(context.Background(), os.Getenv("CATENA_OTEL_TEST_DSN"))
+	legacy, e := OpenClickHouseTraceStore(context.Background(), os.Getenv("OPENFLYWHEEL_OTEL_TEST_DSN"))
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -7,7 +7,7 @@ import { fixtureServer, fakeToken } from "./fixture.mjs";
 import { populateWorkspace } from "./workspace-sample.mjs";
 
 let browser;
-before(async () => { browser = await chromium.launch({ headless: true, executablePath: process.env.CATENA_BROWSER_EXECUTABLE || undefined }); });
+before(async () => { browser = await chromium.launch({ headless: true, executablePath: process.env.OPENFLYWHEEL_BROWSER_EXECUTABLE || undefined }); });
 after(async () => { await browser?.close(); });
 
 async function setup(t, options = {}) {
@@ -24,11 +24,11 @@ async function setup(t, options = {}) {
 async function visible(locator) { await locator.waitFor({ state: "visible" }); }
 async function noOverflow(page) { assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false); }
 async function screenshot(page, name) {
-  if (!process.env.CATENA_BROWSER_ARTIFACTS) return;
-  await fs.mkdir(process.env.CATENA_BROWSER_ARTIFACTS, { recursive: true });
-  await page.screenshot({ path: path.join(process.env.CATENA_BROWSER_ARTIFACTS, name + "-viewport.png") });
+  if (!process.env.OPENFLYWHEEL_BROWSER_ARTIFACTS) return;
+  await fs.mkdir(process.env.OPENFLYWHEEL_BROWSER_ARTIFACTS, { recursive: true });
+  await page.screenshot({ path: path.join(process.env.OPENFLYWHEEL_BROWSER_ARTIFACTS, name + "-viewport.png") });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: path.join(process.env.CATENA_BROWSER_ARTIFACTS, name + ".png"), fullPage: true });
+  await page.screenshot({ path: path.join(process.env.OPENFLYWHEEL_BROWSER_ARTIFACTS, name + ".png"), fullPage: true });
 }
 
 test("Settings and Agent routes avoid unrelated endpoints; failed reads remain recoverable", async (t) => {
@@ -37,12 +37,13 @@ test("Settings and Agent routes avoid unrelated endpoints; failed reads remain r
   await visible(page.getByRole("heading", { name: "设置", exact: true }));
   assert.deepEqual(state.requests.map((item) => item.path), ["/v1/auth/session"]);
   state.failAgents = true;
-  await page.locator(".sidebar").getByRole("button", { name: "Agent", exact: true }).click();
+  await page.goto(origin + "/agents");
   await visible(page.getByText("Agent query temporarily failed", { exact: true }));
-  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.locator(".account-trigger").click();
+  await page.getByRole("menuitem", { name: /设置/ }).click();
   await visible(page.getByRole("heading", { name: "设置", exact: true }));
   state.failAgents = false;
-  await page.locator(".sidebar").getByRole("button", { name: "Agent", exact: true }).click();
+  await page.goto(origin + "/agents");
   await visible(page.locator(".agent-trace-list button").nth(1));
   assert.equal(state.requests.some((item) => ["/v1/issues", "/v1/cases", "/v1/runtimes", "/v1/traces"].includes(item.path)), false);
   state.failAgents = true;
@@ -54,19 +55,14 @@ test("Settings and Agent routes avoid unrelated endpoints; failed reads remain r
   await page.getByText("Agent query temporarily failed", { exact: true }).waitFor({ state: "hidden" });
 });
 
-test("An empty workspace offers an Agent connection and labels its sample counts", async (t) => {
+test("An empty workspace starts at Connections with exactly three modules", async (t) => {
   const { page, origin, state } = await setup(t);
-  state.agents = [];
-  state.emptyTraces = true;
-  state.jobs = false;
-  await page.goto(origin + "/");
-  await visible(page.getByRole("button", { name: "接入 Agent", exact: true }));
-  await visible(page.getByText("统计基于最近 100 条 Trace；错误状态不等同于任务失败。", { exact: true }));
-  assert.deepEqual(state.requests.map((item) => item.path).sort(), ["/v1/auth/session", "/v1/agents", "/v1/traces", "/v1/analysis-jobs", "/v1/me/llm-config"].sort());
-  assert.deepEqual(await page.locator(".proactive-metrics strong").allTextContents(), ["0", "0", "0"]);
-  await screenshot(page, "overview-empty");
-  await page.getByRole("button", { name: "接入 Agent", exact: true }).click();
-  await visible(page.getByRole("heading", { name: "连接", exact: true }));
+  state.agents = []; state.emptyTraces = true; state.jobs = false;
+  await page.goto(origin);
+  await visible(page.getByRole("heading", { name: "Connections", exact: true }));
+  assert.deepEqual(await page.locator(".sidebar nav button").allTextContents(), ["Connections", "Agent Studio", "Reports"]);
+  await visible(page.getByRole("textbox", { name: "目标 Agent 名称", exact: true }));
+  assert.equal(state.requests.some(item => ["/v1/analysis-jobs", "/v1/traces"].includes(item.path)), false);
 });
 
 test("Leaving a slow route cancels its request and permits Settings immediately", async (t) => {
@@ -74,7 +70,8 @@ test("Leaving a slow route cancels its request and permits Settings immediately"
   state.holdAgents = true;
   await page.goto(origin + "/agents");
   await visible(page.locator(".sidebar"));
-  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.locator(".account-trigger").click();
+  await page.getByRole("menuitem", { name: /设置/ }).click();
   await visible(page.getByRole("heading", { name: "设置", exact: true }));
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(state.heldClosed, true);
@@ -121,7 +118,7 @@ test("Trace mobile detail supports direct links, failures, retry and return to t
 test("Analysis polling publishes sourced unverified artifacts and cancellation retains acknowledgement", async (t) => {
  const {page,origin,state}=await setup(t);
  await page.goto(origin+"/evolution?job=job-fixture");
- await visible(page.getByRole("heading",{name:"从证据到改进"}));
+ await visible(page.getByRole("heading",{name:"Reports",exact:true}));
  await page.getByRole("button",{name:"取消任务",exact:true}).click();
  await page.getByRole("button",{name:"取消任务",exact:true}).waitFor();
  state.jobComplete=true;
@@ -140,12 +137,12 @@ test("Agent setup copies a shell-safe secret only to clipboard and recovers firs
   state.agents = [];
   state.failConnection = true;
   await page.goto(origin + "/api-keys");
-  await page.getByRole("textbox", { name: "Agent 名称", exact: true }).fill("O'Brien 本地 Agent");
+  await page.getByRole("textbox", { name: "目标 Agent 名称", exact: true }).fill("O'Brien 本地 Agent");
   await page.getByRole("button", { name: "生成接入密钥", exact: true }).click();
   await visible(page.getByText("检测失败，尚未确认接入状态", { exact: true }));
   const guide = page.locator(".agent-connection-guide");
   await guide.getByRole("combobox").selectOption("powershell");
-  assert.ok((await guide.locator("pre").innerText()).includes("<CATENA_API_KEY>"));
+  assert.ok((await guide.locator("pre").innerText()).includes("<OPENFLYWHEEL_API_KEY>"));
   await guide.getByRole("button", { name: "复制完整配置" }).click();
   await visible(guide.getByRole("button", { name: "配置已复制" }));
   const clipboard = await page.evaluate(() => navigator.clipboard.readText());
@@ -176,62 +173,72 @@ test("Connection setup fits 390px in English and dark appearance", async (t) => 
   await screenshot(page, "setup-mobile-dark-en");
 });
 
-test("Workspace retains exact recent evidence and analysis links", async (t) => {
+test("Studio saves Skills and tool permissions, reloads them and runs the saved definition", async (t) => {
   const { page, origin, state } = await setup(t);
-  populateWorkspace(state);
-  await page.goto(origin);
-  const history = page.locator(".proactive-list").filter({ has: page.getByRole("heading", { name: "最近经历", exact: true }) });
-  const analyses = page.locator(".proactive-list").filter({ has: page.getByRole("heading", { name: /^分析记录/ }) });
-  await visible(history.getByRole("button").first());
-  assert.deepEqual(await page.locator(".sidebar nav button").allTextContents(), ["工作台", "托管会话", "经历", "产出"]);
-  assert.equal(await history.getByRole("button").count(), 4);
-  assert.equal(await history.locator("small").first().innerText(), state.traces[0].input_preview);
-  await noOverflow(page);
-  await screenshot(page, "overview-desktop");
-  await history.getByRole("button").filter({ hasText: "为什么这次部署变慢了" }).click();
-  await page.waitForURL(/trace=sample-trace-3/);
-  await visible(page.locator('.trace-detail-identity [title="sample-trace-3"]'));
-  await page.goBack();
-  await analyses.getByRole("button").first().click();
+  state.modelConfigured = true;
+  await page.goto(origin + "/studio");
+  await page.getByRole("textbox", { name: "分析 Agent 名称", exact: true }).fill("格式分析 Agent");
+  await page.getByRole("textbox", { name: "System Prompt", exact: true }).fill("Investigate formatting with evidence");
+  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  await page.getByRole("button", { name: "添加 Skill", exact: true }).click();
+  await page.getByRole("textbox", { name: /Skill 名称/ }).fill("format-analysis");
+  await page.getByRole("textbox", { name: "SKILL.md", exact: true }).fill("Check JSON formatting first");
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("checkbox", { name: /列出任务记录/ }).uncheck();
+  await page.getByRole("button", { name: "保存分析 Agent", exact: true }).click();
+  await visible(page.getByRole("status"));
+  assert.deepEqual(state.definitions[0].tools, ["get_trace"]);
+  assert.equal(state.definitions[0].skills[0].content, "Check JSON formatting first");
+  await page.reload();
+  await visible(page.getByRole("heading", { name: "格式分析 Agent", exact: true }));
+  await page.getByRole("button", { name: "选择分析对象", exact: true }).click();
+  await page.getByRole("button", { name: "开始分析", exact: true }).click();
   await page.waitForURL(/job=job-fixture/);
-  await visible(page.getByRole("heading",{name:"从证据到改进"}));
+  assert.equal(state.analysisInput.agent_definition_id, "definition-fixture");
+  assert.equal(state.analysisInput.trace_id, "trace-first");
+  await visible(page.locator(".report-participants").getByText("格式分析 Agent · v1", { exact: true }));
+  await visible(page.locator(".report-participants").getByText("浏览器测试 Agent", { exact: true }));
 });
 
-test("Workspace retains analyses when history fails and can retry the failed read", async (t) => {
+test("Connections records and Reports preserve exact evidence and review links", async (t) => {
   const { page, origin, state } = await setup(t);
   populateWorkspace(state);
-  state.failTraceList = true;
-  await page.goto(origin);
-  await visible(page.getByRole("alert").filter({ hasText: "Trace query temporarily failed" }));
-  await visible(page.locator(".proactive-list").last().getByRole("button").first());
-  await screenshot(page, "overview-partial-error");
-  state.failTraceList = false;
-  await page.getByRole("button", { name: "重试", exact: true }).click();
-  await visible(page.locator(".proactive-list").first().getByRole("button").first());
-  assert.equal(await page.getByRole("alert").filter({ hasText: "Trace query temporarily failed" }).count(), 0);
-});
-
-test("Mobile navigation stays reachable and retired conversation links return home", async (t) => {
-  const { page, origin, state } = await setup(t, { viewport: { width: 390, height: 844 } });
-  populateWorkspace(state);
-  await page.goto(origin);
-  await visible(page.locator(".proactive-list").first().getByRole("button").first());
-  await noOverflow(page);
-  await screenshot(page, "overview-mobile");
-  const nav = await page.locator(".sidebar nav").boundingBox();
-  assert.ok(nav.y >= 740 && nav.y + nav.height <= 845, "primary navigation remains at the bottom of the viewport");
-  await page.locator(".sidebar nav").getByRole("button", { name: "经历", exact: true }).click();
+  await page.goto(origin + "/connections");
+  await page.getByRole("button", { name: "数据源运行记录", exact: true }).click();
   await visible(page.locator(".trace-index"));
-  await page.goto(origin + "/conversations");
-  await page.waitForURL(/conversations/);
-  await visible(page.locator(".proactive-page"));
-  assert.equal(await page.locator('.sidebar nav [aria-current="page"]').innerText(), "工作台");
+  await page.goto(origin + "/traces?agent=agent-fixture&trace=sample-trace-3");
+  await visible(page.locator('.trace-detail-identity [title="sample-trace-3"]'));
+  await page.locator(".sidebar nav").getByRole("button", { name: "Reports", exact: true }).click();
+  await visible(page.getByRole("button", { name: "改进与评测", exact: true }));
+  await page.getByRole("button", { name: "改进与评测", exact: true }).click();
+  await visible(page.getByRole("heading", { name: "Reports", exact: true }));
   await noOverflow(page);
 });
 
+test("Reports retains tasks when reads fail and can retry", async (t) => {
+  const { page, origin, state } = await setup(t);
+  state.failJobs = true;
+  await page.goto(origin + "/reports");
+  await visible(page.getByRole("alert").filter({ hasText: "Output query temporarily failed" }));
+  state.failJobs = false;
+  await page.getByRole("button", { name: "重试", exact: true }).click();
+  await page.getByRole("alert").filter({ hasText: "Output query temporarily failed" }).waitFor({ state: "hidden" });
+});
 
-
-
+test("Three mobile modules remain reachable and old assistant links open Studio", async (t) => {
+  const { page, origin } = await setup(t, { viewport: { width: 390, height: 844 } });
+  await page.goto(origin);
+  await visible(page.getByRole("heading", { name: "Connections", exact: true }));
+  await noOverflow(page);
+  const nav = await page.locator(".sidebar nav").boundingBox();
+  assert.ok(nav.y >= 740 && nav.y + nav.height <= 845);
+  await page.locator(".sidebar nav").getByRole("button", { name: "Agent Studio", exact: true }).click();
+  await visible(page.getByRole("heading", { name: "Agent Studio", exact: true }));
+  await noOverflow(page);
+  await page.goto(origin + "/assistant?agent=agent-fixture");
+  await visible(page.getByRole("heading", { name: "Agent Studio", exact: true }));
+  assert.equal(await page.locator('.sidebar nav [aria-current="page"]').innerText(), "Agent Studio");
+});
 
 // UI protocol fixture only; this synthetic table is not Agent quality evidence.
 test("Compare preserves unknown cost and Human Review records an explicit decision", async (t) => {
@@ -264,13 +271,13 @@ test("Analysis report is visible before collapsed history on narrow screens", as
  state.completedJob.objective = "核对路径发现失败";
  state.completedJob.artifacts[0].type = "analysis_report";
  state.completedJob.artifacts[0].payload = {summary: "执行目录与预期不一致。", problems: [{title: "错误的路径假设", evidence: "工具报告路径不存在。", evidence_refs: ["trace-first:span-1"], hypothesis: "未先发现实际目录。", uncertainty: "尚未独立复现。"}]};
- await page.goto(origin + "/evolution?job=job-fixture");
+ await page.goto(origin + "/issues?job=job-fixture");
  await visible(page.getByText("执行目录与预期不一致。", {exact: true}));
  assert.equal(await page.locator("#analysis-job-list").isVisible(), false);
  assert.ok((await page.locator(".analysis-summary").boundingBox()).y < 650);
  assert.equal(state.requests.some(r=>r.path === "/v1/evaluation-cases"), false);
- await page.getByRole("button", {name: "选择 Case，启动优化", exact: true}).click();
- await page.getByLabel("Harbor Case", {exact: true}).selectOption("fixture-case");
+ await page.getByRole("button", {name: "选择数据集，启动优化", exact: true}).click();
+ await page.getByLabel("数据集版本", {exact: true}).selectOption("fixture-dataset");
  await page.getByRole("button", {name: "暂不优化", exact: true}).click();
  assert.equal(state.requests.some(r=>r.path === "/v1/analysis-jobs" && r.method === "POST"), false);
  await page.getByRole("button", {name: /任务记录/}).click();

@@ -1,5 +1,5 @@
 [project]
-name = "catena-engine"
+name = "openflywheel-engine"
 version = "0.1.0"
 description = "Trace-driven Agent engineering control plane."
 requires-python = ">=3.12"
@@ -7,7 +7,7 @@ license = "Apache-2.0"
 dependencies = []
 
 [project.scripts]
-catena-engine = "catena_engine.server:main"
+openflywheel-engine = "catena_engine.server:main"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -17,7 +17,6 @@ build-backend = "setuptools.build_meta"
 include = ["catena_engine*"]
 
 [project.optional-dependencies]
-managed = ["opensandbox==1.2.0"]
 evaluation = [
   "harbor==0.23.0",
 ]

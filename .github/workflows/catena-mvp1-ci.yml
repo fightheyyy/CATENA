@@ -1,4 +1,4 @@
-name: Catena MVP1 CI
+name: OpenFlywheel CI
 
 on:
   pull_request:
@@ -9,6 +9,8 @@ on:
       - "engine/**"
       - "evals/**"
       - "deploy/catena-mvp1/**"
+      - "deploy/sandbox/**"
+      - "evals/dsh-exact/**"
       - "scripts/benchmark_trace_pipeline.py"
       - ".github/workflows/catena-mvp1-ci.yml"
   push:
@@ -20,6 +22,8 @@ on:
       - "engine/**"
       - "evals/**"
       - "deploy/catena-mvp1/**"
+      - "deploy/sandbox/**"
+      - "evals/dsh-exact/**"
       - "scripts/benchmark_trace_pipeline.py"
       - ".github/workflows/catena-mvp1-ci.yml"
 
@@ -42,20 +46,20 @@ jobs:
       - name: Export local fixture endpoints
         run: |
           urls=$(docker compose -p catena-trace-ci -f deploy/catena-mvp1/compose.yml -f deploy/catena-mvp1/compose.telemetry-test.yml ps -q otel-gateway | while read -r id; do docker port "$id" 4318/tcp; done | sed 's|^|http://|' | paste -sd, -)
-          echo "CATENA_OTEL_TEST_GATEWAYS=$urls" >> "$GITHUB_ENV"
+          echo "OPENFLYWHEEL_OTEL_TEST_GATEWAYS=$urls" >> "$GITHUB_ENV"
       - name: Official exporter parity, replay idempotency and identity boundary
         working-directory: backend
         env:
-          CATENA_OTEL_TEST_DSN: http://default:catena@127.0.0.1:8123/catena?dial_timeout=5s
+          OPENFLYWHEEL_OTEL_TEST_DSN: http://default:catena@127.0.0.1:8123/catena?dial_timeout=5s
         run: go test -count=1 -v -run 'TestCollector|TestOTelExporter|TestOTelAuthenticated|TestOTelReplay' ./internal/control
       - name: Real PostgreSQL auth and end-to-end data-plane smoke
         working-directory: backend
         env:
-          BARENA_TEST_DATABASE_URL: postgres://catena_core:catena-core-local@127.0.0.1:54329/catena_core?sslmode=disable
-          CATENA_OTEL_TEST_DSN: http://default:catena@127.0.0.1:8123/catena?dial_timeout=5s
-          CATENA_OTEL_LOAD: "1"
-          CATENA_OTEL_LOAD_RUN: ci-${{ github.run_id }}-${{ github.run_attempt }}
-          CATENA_OTEL_LOAD_SECONDS: "3"
+          OPENFLYWHEEL_TEST_DATABASE_URL: postgres://catena_core:catena-core-local@127.0.0.1:54329/catena_core?sslmode=disable
+          OPENFLYWHEEL_OTEL_TEST_DSN: http://default:catena@127.0.0.1:8123/catena?dial_timeout=5s
+          OPENFLYWHEEL_OTEL_LOAD: "1"
+          OPENFLYWHEEL_OTEL_LOAD_RUN: ci-${{ github.run_id }}-${{ github.run_attempt }}
+          OPENFLYWHEEL_OTEL_LOAD_SECONDS: "3"
         run: go test -count=1 -v -run '^TestOTelDataPlaneLoad$' ./internal/control
       - name: Trace pipeline logs
         if: always()
@@ -73,11 +77,11 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: engine/pyproject.toml
-      - name: Install Codex analysis Engine and pinned Harbor
-        run: python -m pip install -e '.[dev,evaluation,managed]'
+      - name: Install the Engine and pinned Harbor
+        run: python -m pip install -e '.[dev,evaluation]'
       - run: python -m pip check
       - run: ruff check catena_engine tests
-      - name: Engine, native Codex protocol and Harbor contracts
+      - name: Engine and Harbor contracts
         run: pytest
 
   web:
@@ -131,8 +135,8 @@ jobs:
           --health-cmd "pg_isready -U catena_test -d catena_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
-      BARENA_TEST_DATABASE_URL: postgres://catena_test:catena-ci-test-only@127.0.0.1:5432/catena_test?sslmode=disable
-      CATENA_CLICKHOUSE_TEST_DSN: http://default:catena-ci-test-only@127.0.0.1:8123/default?dial_timeout=5s
+      OPENFLYWHEEL_TEST_DATABASE_URL: postgres://catena_test:catena-ci-test-only@127.0.0.1:5432/catena_test?sslmode=disable
+      OPENFLYWHEEL_CLICKHOUSE_TEST_DSN: http://default:catena-ci-test-only@127.0.0.1:8123/default?dial_timeout=5s
     defaults:
       run:
         working-directory: backend
@@ -145,6 +149,11 @@ jobs:
       - run: go test ./...
       - run: go vet ./...
       - run: go test -race ./internal/control
+      - name: Build resident DSH Brain and exercise crash recovery
+        run: |
+          docker build -f ../deploy/sandbox/Dockerfile.harness -t openflywheel-brain-ci ..
+          OPENFLYWHEEL_TEST_BRAIN_IMAGE=openflywheel-brain-ci go test -race -run 'TestPostgresResidentBrainRecovery|TestPostgresBrainDoesNotReplayUncertainTool' -v ./internal/control
+
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -152,16 +161,14 @@ jobs:
         run: |
           python -m venv /tmp/catena-pipeline
           /tmp/catena-pipeline/bin/pip install -e ../engine
-          CATENA_ENGINE_TEST_PYTHON=/tmp/catena-pipeline/bin/python go test -race -run 'TestPostgresPrivatePythonPipelines|TestV2Migration' -v ./internal/control
+          OPENFLYWHEEL_ENGINE_TEST_PYTHON=/tmp/catena-pipeline/bin/python go test -race -run 'TestPostgresPrivatePythonPipelines|TestV2Migration' -v ./internal/control
       - name: Build and smoke pinned Engine image (no model calls)
         run: |
           docker build -f ../deploy/catena-mvp1/Dockerfile.engine -t catena-engine-v2 ..
-          docker run --rm catena-engine-v2 sh -c '! command -v codex'
-          docker build -f ../deploy/managed/Dockerfile.codex -t catena-harness-ci ..
-          docker run --rm catena-harness-ci codex --version
+          docker run --rm catena-engine-v2 sh -c '! command -v bun && ! command -v codex'
           docker run --rm catena-engine-v2 docker compose version
           docker run --rm catena-engine-v2 sh -c 'test -d "$HOME" && test -w "$HOME"'
-          docker run -d --name catena-engine-v2-smoke -e CATENA_ENGINE_TOKEN=fixture-private -p 18790:8790 catena-engine-v2
+          docker run -d --name catena-engine-v2-smoke -e OPENFLYWHEEL_ENGINE_TOKEN=fixture-private -p 18790:8790 catena-engine-v2
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18790/readyz; then break; fi
             sleep 1
@@ -206,19 +213,19 @@ jobs:
         run: docker compose -f deploy/catena-mvp1/compose.yml config >/dev/null
       - name: Validate public Compose
         env:
-          CATENA_DOMAIN: catena.example.com
-          CATENA_GATEWAY_SECRET: 0123456789abcdef0123456789abcdef
-          CATENA_API_TOKEN_SECRET: 1123456789abcdef0123456789abcdef
-          CATENA_ENGINE_TOKEN: 6123456789abcdef0123456789abcdef
-          CATENA_GITHUB_CLIENT_ID: test-client-id
-          CATENA_GITHUB_CLIENT_SECRET: test-client-secret
-          CATENA_POSTGRES_ADMIN_PASSWORD: 2123456789abcdef0123456789abcdef
-          CATENA_CORE_DB_PASSWORD: 3123456789abcdef0123456789abcdef
-          CATENA_CLICKHOUSE_PASSWORD: 5123456789abcdef0123456789abcdef
+          OPENFLYWHEEL_DOMAIN: catena.example.com
+          OPENFLYWHEEL_GATEWAY_SECRET: 0123456789abcdef0123456789abcdef
+          OPENFLYWHEEL_API_TOKEN_SECRET: 1123456789abcdef0123456789abcdef
+          OPENFLYWHEEL_ENGINE_TOKEN: 6123456789abcdef0123456789abcdef
+          OPENFLYWHEEL_GITHUB_CLIENT_ID: test-client-id
+          OPENFLYWHEEL_GITHUB_CLIENT_SECRET: test-client-secret
+          OPENFLYWHEEL_POSTGRES_ADMIN_PASSWORD: 2123456789abcdef0123456789abcdef
+          OPENFLYWHEEL_CORE_DB_PASSWORD: 3123456789abcdef0123456789abcdef
+          OPENFLYWHEEL_CLICKHOUSE_PASSWORD: 5123456789abcdef0123456789abcdef
         run: docker compose -f deploy/catena-mvp1/compose.yml -f deploy/catena-mvp1/compose.public.yml config >/dev/null
       - name: Validate RSI overlay
         env:
-          CATENA_EVALUATION_WORKSPACE: /tmp/catena-evaluation
-          CATENA_DOCKER_GID: "998"
+          OPENFLYWHEEL_EVALUATION_WORKSPACE: /tmp/catena-evaluation
+          OPENFLYWHEEL_DOCKER_GID: "998"
         run: |
           docker compose -f deploy/catena-mvp1/compose.yml -f deploy/catena-mvp1/compose.evaluation.yml config >/dev/null

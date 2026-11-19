@@ -896,7 +896,7 @@ function canonicalGraphJSON(graph) {
 
 //#endregion
 //#region src/otlp.ts
-const CATENA_RUNTIME_VERSION = "0.2.0";
+const OPENFLYWHEEL_RUNTIME_VERSION = "0.2.0";
 const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 function stableSpanId(runtime, sessionId, traceId, key) {
 	return createHash("sha256").update(`catena:${runtime}:${sessionId}:${traceId}:${key}`).digest("hex").slice(0, 16);
@@ -985,12 +985,12 @@ function traceToOTLP(graph, trace) {
 			"agent.session.id": graph.session_id,
 			"telemetry.sdk.name": "catena-runtime",
 			"telemetry.sdk.language": graph.runtime === "codex" ? "typescript" : "python",
-			"telemetry.sdk.version": CATENA_RUNTIME_VERSION
+			"telemetry.sdk.version": OPENFLYWHEEL_RUNTIME_VERSION
 		}) },
 		scopeSpans: [{
 			scope: {
 				name: "catena.runtime",
-				version: CATENA_RUNTIME_VERSION
+				version: OPENFLYWHEEL_RUNTIME_VERSION
 			},
 			spans
 		}]
@@ -1054,7 +1054,7 @@ function fitOversizedSpan(span, overhead) {
 		const current = copied[index].value;
 		if (!("stringValue" in current) || Buffer.byteLength(current.stringValue, "utf-8") <= cap) continue;
 		const preview = Buffer.from(attribute.value.stringValue).subarray(0, cap).toString("utf-8");
-		copied[index].value = { stringValue: `${preview}\n[Catena truncated this attribute for OTLP; original bytes: ${bytes}]` };
+		copied[index].value = { stringValue: `${preview}\n[OpenFlywheel truncated this attribute for OTLP; original bytes: ${bytes}]` };
 		if (!metadata.has(attribute.key)) metadata.set(attribute.key, [{
 			key: `catena.truncated.${attribute.key}.original_bytes`,
 			value: { intValue: String(bytes) }
@@ -1068,9 +1068,9 @@ function fitOversizedSpan(span, overhead) {
 	throw new Error("one OTLP span exceeds upload limit after selective attribute truncation");
 }
 function endpointFromEnvironment(environment = process.env) {
-	const explicit = environment.CATENA_OTLP_ENDPOINT?.trim();
+	const explicit = environment.OPENFLYWHEEL_OTLP_ENDPOINT?.trim();
 	if (explicit) return explicit;
-	return `${(environment.CATENA_URL?.trim() || "http://127.0.0.1:5570").replace(/\/$/, "")}/v1/otlp/v1/traces`;
+	return `${(environment.OPENFLYWHEEL_URL?.trim() || "http://127.0.0.1:5570").replace(/\/$/, "")}/v1/otlp/v1/traces`;
 }
 function transientStatus(status) {
 	return status === 408 || status === 425 || status === 429 || status >= 500;
@@ -1087,7 +1087,7 @@ async function sendOTLP(payload, options) {
 				headers: {
 					Authorization: `Bearer ${options.apiKey}`,
 					"Content-Type": "application/json",
-					"User-Agent": `catena-runtime/${CATENA_RUNTIME_VERSION}`
+					"User-Agent": `catena-runtime/${OPENFLYWHEEL_RUNTIME_VERSION}`
 				},
 				body: JSON.stringify(payload),
 				signal: AbortSignal.timeout(options.timeoutMs ?? 4e3)
@@ -1201,7 +1201,7 @@ async function withLedgerLock(rolloutFile, callback) {
 		} catch {}
 		await wait$1(50);
 	}
-	if (!handle) throw new Error(`could not acquire Catena rollout state lock ${lockFile}`);
+	if (!handle) throw new Error(`could not acquire OpenFlywheel rollout state lock ${lockFile}`);
 	try {
 		return await callback();
 	} finally {
@@ -1215,8 +1215,8 @@ async function withLedgerLock(rolloutFile, callback) {
 async function writePluginCredentials(pluginData, credentials) {
 	const apiKey = credentials.apiKey.trim();
 	const url = credentials.url.trim().replace(/\/$/, "");
-	if (!apiKey) throw new Error("Catena Agent API key is required");
-	if (!url || !["http:", "https:"].includes(new URL(url).protocol)) throw new Error("Catena URL must be an absolute HTTP(S) URL");
+	if (!apiKey) throw new Error("OpenFlywheel Agent API key is required");
+	if (!url || !["http:", "https:"].includes(new URL(url).protocol)) throw new Error("OpenFlywheel URL must be an absolute HTTP(S) URL");
 	await mkdir(pluginData, {
 		recursive: true,
 		mode: 448
@@ -1242,13 +1242,13 @@ async function writePluginCredentials(pluginData, credentials) {
 	return destination;
 }
 function credentialsPath(environment) {
-	const explicit = environment.CATENA_CREDENTIALS_FILE?.trim();
+	const explicit = environment.OPENFLYWHEEL_CREDENTIALS_FILE?.trim();
 	if (explicit) return explicit;
 	const pluginData = environment.PLUGIN_DATA?.trim();
 	return pluginData ? join(pluginData, "credentials.json") : void 0;
 }
 async function environmentWithCredentials(environment) {
-	if (environment.CATENA_API_KEY?.trim()) return environment;
+	if (environment.OPENFLYWHEEL_API_KEY?.trim()) return environment;
 	const file = credentialsPath(environment);
 	if (!file) return environment;
 	let metadata;
@@ -1258,16 +1258,16 @@ async function environmentWithCredentials(environment) {
 		if (error.code === "ENOENT") return environment;
 		throw error;
 	}
-	if (!metadata.isFile()) throw new Error(`Catena credentials path is not a file: ${file}`);
-	if (process.platform !== "win32" && (metadata.mode & 63) !== 0) throw new Error(`Catena credentials must be readable only by the current user (chmod 600): ${file}`);
+	if (!metadata.isFile()) throw new Error(`OpenFlywheel credentials path is not a file: ${file}`);
+	if (process.platform !== "win32" && (metadata.mode & 63) !== 0) throw new Error(`OpenFlywheel credentials must be readable only by the current user (chmod 600): ${file}`);
 	const credentials = JSON.parse(await readFile(file, "utf-8"));
 	const apiKey = typeof credentials.api_key === "string" ? credentials.api_key.trim() : "";
-	if (!apiKey) throw new Error(`Catena credentials do not contain api_key: ${file}`);
+	if (!apiKey) throw new Error(`OpenFlywheel credentials do not contain api_key: ${file}`);
 	const url = typeof credentials.url === "string" ? credentials.url.trim() : "";
 	return {
 		...environment,
-		CATENA_API_KEY: apiKey,
-		...!environment.CATENA_URL?.trim() && !environment.CATENA_OTLP_ENDPOINT?.trim() && url ? { CATENA_URL: url } : {}
+		OPENFLYWHEEL_API_KEY: apiKey,
+		...!environment.OPENFLYWHEEL_URL?.trim() && !environment.OPENFLYWHEEL_OTLP_ENDPOINT?.trim() && url ? { OPENFLYWHEEL_URL: url } : {}
 	};
 }
 function wait(milliseconds) {
@@ -1279,10 +1279,10 @@ function debugEnabled(environment) {
 		"true",
 		"yes",
 		"on"
-	].includes((environment.CATENA_TRACE_DEBUG ?? "").toLowerCase());
+	].includes((environment.OPENFLYWHEEL_TRACE_DEBUG ?? "").toLowerCase());
 }
 function exportOptions(environment) {
-	const apiKey = environment.CATENA_API_KEY?.trim();
+	const apiKey = environment.OPENFLYWHEEL_API_KEY?.trim();
 	if (!apiKey) return void 0;
 	return {
 		endpoint: endpointFromEnvironment(environment),
@@ -1349,7 +1349,7 @@ async function importCodexRollout(rolloutFile, options = {}) {
 		failed: []
 	};
 	const exporter = exportOptions(await environmentWithCredentials(options.environment ?? process.env));
-	if (!exporter) throw new Error("CATENA_API_KEY is required for historical upload");
+	if (!exporter) throw new Error("OPENFLYWHEEL_API_KEY is required for historical upload");
 	const result = await exportGraph(graph, exporter, traces);
 	return {
 		graph: {
@@ -1387,7 +1387,7 @@ async function runConfigure(args) {
 		apiKey: typeof input.token === "string" ? input.token : typeof input.api_key === "string" ? input.api_key : "",
 		url
 	});
-	process.stdout.write(`Catena Codex credentials configured at ${destination}\n`);
+	process.stdout.write(`OpenFlywheel Codex credentials configured at ${destination}\n`);
 }
 async function runImport(args) {
 	const file = args[0];
@@ -1439,7 +1439,7 @@ async function main() {
 		input = await readStdin();
 		await runCodexHook(input);
 	} catch (error) {
-		if (process.env.CATENA_TRACE_DEBUG === "true") console.error("[catena-runtime] Codex hook failed open", error);
+		if (process.env.OPENFLYWHEEL_TRACE_DEBUG === "true") console.error("[catena-runtime] Codex hook failed open", error);
 	} finally {
 		if (input) scheduleSettle(input);
 	}

@@ -12,7 +12,8 @@ from typing import Any
 SCHEMA = "catena.improvement_request.v1"
 RESULT_SCHEMA = "catena.improvement_result.v1"
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
-_SKILL = re.compile(r"\.agents/skills/[a-z0-9][a-z0-9_-]*/SKILL\.md\Z")
+DSH_PROMPT = "dsh-system-prompt.json"
+_SKILL = re.compile(r"\.agents/skills/[a-z0-9]+(?:-[a-z0-9]+)*/SKILL\.md\Z")
 
 
 class OptimizationError(ValueError):
@@ -28,16 +29,25 @@ def safe_id(value: Any) -> str:
 def validate_files(files: dict[str, str]) -> dict[str, str]:
     if not isinstance(files, dict) or not 1 <= len(files) <= 32:
         raise OptimizationError("harness must contain 1–32 files")
-    if not isinstance(files.get("AGENTS.md"), str) or not files["AGENTS.md"].strip():
-        raise OptimizationError("nonempty AGENTS.md is required")
-    for path, content in files.items():
-        if not isinstance(path, str) or not (path == "AGENTS.md" or _SKILL.fullmatch(path)):
-            raise OptimizationError("only AGENTS.md and .agents/skills/<name>/SKILL.md may be edited")
-        if not isinstance(content, str) or len(content.encode()) > 32_768:
-            raise OptimizationError("harness files must be text of at most 32 KiB each")
-    if sum(len(v.encode()) for v in files.values()) > 128 * 1024:
-        raise OptimizationError("harness exceeds 128 KiB")
-    return dict(sorted(files.items()))
+    if DSH_PROMPT in files:
+        content = files[DSH_PROMPT]
+        if any(path != DSH_PROMPT and not _SKILL.fullmatch(path) for path in files) or not isinstance(content, str) or len(content.encode()) > 32768:
+            raise OptimizationError("DSH targets accept one dsh-system-prompt.json component")
+        try:
+            config = json.loads(content)
+        except ValueError:
+            raise OptimizationError("invalid DSH SystemPrompt configuration") from None
+        if (not isinstance(config, dict) or set(config) != {"personaPrefix"} or
+                not isinstance(config["personaPrefix"], str) or not config["personaPrefix"].strip() or
+                "{{" in config["personaPrefix"]):
+            raise OptimizationError("DSH SystemPrompt requires a literal personaPrefix")
+        if any(not isinstance(text, str) or not text.strip() or len(text.encode()) > 32768 for text in files.values()):
+            raise OptimizationError("DSH components must be nonempty text of at most 32 KiB")
+        if sum(len(text.encode()) for text in files.values()) > 128 * 1024:
+            raise OptimizationError("DSH harness exceeds 128 KiB")
+        return {**dict(sorted(files.items())), DSH_PROMPT: json.dumps(config, ensure_ascii=False)}
+    raise OptimizationError("Only DSH harness configurations are supported")
+
 
 
 @dataclass(frozen=True)
@@ -66,6 +76,8 @@ class Candidate:
             "notes": self.notes,
             "files": dict(self.files),
             "status": "unverified",
+            **({"harness": "dsh", "modification_type": "prompt", "changed_components": ["@deepseek-ai/dsh-system-prompt:personaPrefix"]}
+               if DSH_PROMPT in self.files and self.parents else {}),
         }
 
 

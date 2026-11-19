@@ -28,7 +28,7 @@ func TestAnalysisWorkerPersistsCandidateAndEvaluationUnderLease(t *testing.T) {
 			writeProblem(w, 404, "unknown")
 			return
 		}
-		if r.Header.Get("X-Catena-Owner") != "local" || r.Header.Get("Authorization") != "Bearer private" {
+		if r.Header.Get("X-OpenFlywheel-Owner") != "local" || r.Header.Get("Authorization") != "Bearer private" {
 			t.Error("missing trusted identity")
 		}
 		var payload map[string]any

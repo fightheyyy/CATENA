@@ -10,15 +10,17 @@ import (
 )
 
 type CreateAnalysisRequest struct {
-	AnalysisJobID  string          `json:"analysis_job_id,omitempty"`
-	ConversationID string          `json:"conversation_id,omitempty"`
-	Pipeline       string          `json:"pipeline"`
-	TraceID        string          `json:"trace_id,omitempty"`
-	AgentID        string          `json:"agent_id,omitempty"`
-	WindowStart    time.Time       `json:"window_start,omitempty"`
-	WindowEnd      time.Time       `json:"window_end,omitempty"`
-	Objective      string          `json:"objective,omitempty"`
-	Options        json.RawMessage `json:"options,omitempty"`
+	AgentDefinitionID string          `json:"agent_definition_id,omitempty"`
+	PreviousJobID     string          `json:"previous_job_id,omitempty"`
+	AnalysisJobID     string          `json:"analysis_job_id,omitempty"`
+	ConversationID    string          `json:"conversation_id,omitempty"`
+	Pipeline          string          `json:"pipeline"`
+	TraceID           string          `json:"trace_id,omitempty"`
+	AgentID           string          `json:"agent_id,omitempty"`
+	WindowStart       time.Time       `json:"window_start,omitempty"`
+	WindowEnd         time.Time       `json:"window_end,omitempty"`
+	Objective         string          `json:"objective,omitempty"`
+	Options           json.RawMessage `json:"options,omitempty"`
 }
 
 func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +57,7 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 		}
 		for key := range options {
 			switch key {
-			case "case_id", "baseline", "budget", "validation_case_ids":
+			case "case_id", "baseline", "budget", "validation_case_ids", "dataset_id":
 			default:
 				writeProblem(w, 400, "unsupported improvement option")
 				return
@@ -79,7 +81,65 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 	var pack AnalysisEvidencePack
 	var err error
 	var analysisInput json.RawMessage
-	if req.Pipeline == "improve" {
+	var sessionID string
+	var definition json.RawMessage
+	if req.AgentDefinitionID != "" {
+		store, ok := s.store.(*PostgresStore)
+		if !ok {
+			writeProblem(w, 503, "Agent Studio requires PostgreSQL")
+			return
+		}
+		definition, err = store.readAgentDefinition(r, owner, req.AgentDefinitionID)
+		if err != nil {
+			writeProblem(w, 404, "Agent definition unavailable")
+			return
+		}
+	}
+	if req.PreviousJobID != "" {
+		if s.sandbox.URL == "" {
+			writeProblem(w, 503, "Workflow sessions unavailable")
+			return
+		}
+		previous, e := s.store.GetAnalysisJob(r.Context(), req.PreviousJobID)
+		if e != nil || previous.OwnerUserID != owner {
+			writeProblem(w, 404, "Previous turn unavailable")
+			return
+		}
+		if previous.SessionID == "" || previous.Pipeline != req.Pipeline || previous.State != AnalysisJobCompleted ||
+			previous.EvidencePack == nil || !validAnalysisEvidencePack(*previous.EvidencePack, previous) ||
+			strings.TrimSpace(req.Objective) == "" || req.AnalysisJobID != "" || req.TraceID != "" || req.AgentID != "" ||
+			req.ConversationID != "" || !req.WindowStart.IsZero() || !req.WindowEnd.IsZero() || len(req.Options) != 0 {
+			writeProblem(w, 400, "Continuation requires a completed session turn and a follow-up objective")
+			return
+		}
+		definition = previous.AgentDefinition
+		pack = *previous.EvidencePack
+		req.AnalysisJobID, req.Options = previous.SourceAnalysisJobID, previous.Options
+		analysisInput = previous.AnalysisInput
+		if req.Pipeline == "improve" {
+			var checkpoint struct {
+				Compare []struct {
+					HeldOut   bool            `json:"held_out"`
+					Baseline  evaluationTrial `json:"baseline"`
+					Candidate evaluationTrial `json:"candidate"`
+				} `json:"compare"`
+			}
+			if json.Unmarshal(previous.Checkpoint, &checkpoint) == nil {
+				for _, pair := range checkpoint.Compare {
+					if !pair.HeldOut {
+						analysisInput, _ = json.Marshal(map[string]any{
+							"source_analysis": previous.AnalysisInput,
+							"previous_training_scores": map[string]any{
+								"baseline": pair.Baseline.Rewards, "candidate": pair.Candidate.Rewards,
+							},
+						})
+						break
+					}
+				}
+			}
+		}
+		sessionID = previous.SessionID
+	} else if req.Pipeline == "improve" {
 		if req.AnalysisJobID == "" || req.TraceID != "" || req.AgentID != "" || req.ConversationID != "" {
 			writeProblem(w, 400, "improvement requires an explicit completed analysis_job_id, not new evidence")
 			return
@@ -93,7 +153,35 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, 400, "a completed analysis with frozen evidence is required")
 			return
 		}
+		definition = source.AgentDefinition
 		pack = *source.EvidencePack
+		var options improvementOptions
+		_ = json.Unmarshal(req.Options, &options)
+		var files map[string]string
+		_ = json.Unmarshal(options.Baseline, &files)
+		_, dsh := files["dsh-system-prompt.json"]
+		if s.sandbox.URL != "" && (options.DatasetID == "" || !dsh) {
+			writeProblem(w, 400, "DSH improvement requires a frozen dataset and baseline")
+			return
+		}
+		if options.DatasetID != "" || dsh {
+			db, enabled := s.store.(*PostgresStore)
+			if !enabled || !validDSHBaseline(files) {
+				writeProblem(w, 400, "Dataset optimization requires a DSH SystemPrompt baseline")
+				return
+			}
+			dataset, readErr := db.dataset(r, traceOwnerID(user), options.DatasetID)
+			if readErr != nil || dataset.AnalysisID != source.ID {
+				writeProblem(w, 404, "Frozen dataset for this investigation is required")
+				return
+			}
+			options.TargetAgentID = dataset.AgentID
+			options.Case = dataset.Train.HarborID
+			options.ValidationCases = []string{dataset.Validation.HarborID}
+			options.CaseHashes = map[string]string{dataset.Train.HarborID: dataset.Train.VerifierHash, dataset.Validation.HarborID: dataset.Validation.VerifierHash}
+			options.Budget = json.RawMessage(`{"trials":6}`)
+			req.Options, _ = json.Marshal(options)
+		}
 		analysisInput = append(json.RawMessage(nil), source.Checkpoint...)
 	} else if req.ConversationID != "" {
 		writeProblem(w, 400, "conversation extraction is retired; select Trace evidence")
@@ -137,7 +225,13 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, _ := json.Marshal(req)
 	hash := sha256.Sum256(append(raw, []byte(pack.SHA256)...))
-	job := AnalysisJob{Schema: "catena.analysis_job.v2", ID: newID("analysis-job"), OwnerUserID: owner, Pipeline: req.Pipeline, Adapter: "codex-skill", SourceAnalysisJobID: req.AnalysisJobID, AnalysisInput: analysisInput, Options: req.Options, SourceKind: pack.SourceKind, SourceConversationID: pack.SourceConversationID, SourceTraceID: pack.SourceTraceID, SourceTraceIDs: pack.SourceTraceIDs, SourceAgentID: pack.SourceAgentID, SourceRuntimeKind: pack.SourceRuntimeKind, WindowStart: pack.WindowStart, WindowEnd: pack.WindowEnd, Objective: sanitizeAnalysisText(req.Objective, 4000), IdempotencyKey: key, RequestFingerprint: hex.EncodeToString(hash[:]), State: AnalysisJobQueued, Stages: []AnalysisStage{{Name: "generate", State: AnalysisStageQueued}}, Artifacts: []Artifact{}, EvidencePack: &pack, CreatedAt: now, UpdatedAt: now}
+	job := AnalysisJob{AgentDefinition: definition, Schema: "catena.analysis_job.v2", ID: newID("analysis-job"), OwnerUserID: owner, Pipeline: req.Pipeline, Adapter: "dsh-skill", SourceAnalysisJobID: req.AnalysisJobID, AnalysisInput: analysisInput, Options: req.Options, SourceKind: pack.SourceKind, SourceConversationID: pack.SourceConversationID, SourceTraceID: pack.SourceTraceID, SourceTraceIDs: pack.SourceTraceIDs, SourceAgentID: pack.SourceAgentID, SourceRuntimeKind: pack.SourceRuntimeKind, WindowStart: pack.WindowStart, WindowEnd: pack.WindowEnd, Objective: sanitizeAnalysisText(req.Objective, 4000), IdempotencyKey: key, RequestFingerprint: hex.EncodeToString(hash[:]), State: AnalysisJobQueued, Stages: []AnalysisStage{{Name: "generate", State: AnalysisStageQueued}}, Artifacts: []Artifact{}, EvidencePack: &pack, CreatedAt: now, UpdatedAt: now}
+	if s.sandbox.URL != "" {
+		if sessionID == "" {
+			sessionID = job.ID
+		}
+		job.SessionID, job.PreviousJobID = sessionID, req.PreviousJobID
+	}
 	stored, created, err := s.store.CreateAnalysisJob(r.Context(), job)
 	if err != nil {
 		writeProblem(w, statusFor(err), err.Error())

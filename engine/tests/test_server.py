@@ -9,7 +9,7 @@ def call(url, body=None, token="", owner="local", method=None):
         url,
         data=data,
         method=method or ("POST" if data else "GET"),
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + token, "X-Catena-Owner": owner},
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + token, "X-OpenFlywheel-Owner": owner},
     )
     try:
         with urllib.request.urlopen(request, timeout=5) as r:

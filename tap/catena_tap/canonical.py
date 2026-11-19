@@ -1,4 +1,4 @@
-"""Catena Coding Agent Canonical Event Graph helpers."""
+"""OpenFlywheel Coding Agent Canonical Event Graph helpers."""
 
 from __future__ import annotations
 

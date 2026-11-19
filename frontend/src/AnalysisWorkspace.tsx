@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import type { AgentSummary, AnalysisJob, HumanReview } from "./types";
+import type { AgentSummary, AnalysisJob, HumanReview, TraceSummary } from "./types";
 
 const jobKind = (job: AnalysisJob, zh: boolean) => job.pipeline === "analyze" ? (zh ? "Trace 分析" : "Trace analysis") : (zh ? "候选改进" : "Improvement");
 const jobState = (state: string, zh: boolean) => zh ? ({completed:"已完成",failed:"失败",cancelled:"已取消",queued:"排队中",running:"运行中"}[state] ?? state) : state;
@@ -12,15 +12,22 @@ function jobTitle(job: AnalysisJob, zh: boolean) {
  return report?.problems?.[0]?.title || provenance?.compare?.[0]?.case_id || job.objective || job.source_agent_id || jobKind(job,zh);
 }
 
-export function AnalysisWorkspace({ locale, jobs, initialJobID, onAnalyze, onJobSelected, onJobDeleted, onJobsUpdated, refreshVersion }: {
- locale: "zh" | "en"; jobs: AnalysisJob[]; agents: AgentSummary[]; initialJobID?: string; analysisOnly?: boolean;
+export function AnalysisWorkspace({ locale, jobs, agents, initialJobID, onAnalyze, onJobSelected, onJobDeleted, onJobsUpdated, refreshVersion, section }: {
+ locale: "zh" | "en"; jobs: AnalysisJob[]; agents: AgentSummary[]; initialJobID?: string; section: "issues" | "experiments" | "versions";
  onAnalyze: () => void; onJobSelected: (id: string) => void; onJobDeleted: (id: string) => void;
  onJobsUpdated: (jobs: AnalysisJob[]) => void; refreshVersion: string;
 }) {
  const zh = locale === "zh";
  const [error, setError] = useState("");
  const [historyOpen, setHistoryOpen] = useState(false);
- const selected = initialJobID ? jobs.find(j => j.job_id === initialJobID) : jobs[0];
+ const [continuing, setContinuing] = useState(false);
+ const continuation = useRef({ signature: "", key: "" });
+ const visible = jobs.filter(job => section === "issues" ? job.pipeline === "analyze" : job.pipeline !== "analyze" && (section !== "versions" || job.artifacts?.length));
+ const selected = initialJobID ? jobs.find(j => j.job_id === initialJobID) : visible[0];
+ const sourceSummary = selected?.evidence_pack?.trace_summary as Partial<TraceSummary> | undefined;
+ const targetID = selected?.source_agent_id || sourceSummary?.agent_id;
+ const targetName = agents.find(agent => agent.agent_id === targetID)?.display_name || sourceSummary?.service_name || targetID;
+ const heading = section === "issues" ? (zh ? "问题" : "Issues") : section === "versions" ? (zh ? "版本" : "Versions") : (zh ? "实验" : "Experiments");
  useEffect(() => {
    const controller = new AbortController();
    const refresh = () => { void api.analysisJobs(controller.signal).then(async next => { if(initialJobID && !next.some(j => j.job_id === initialJobID)) next.push(await api.analysisJob(initialJobID, controller.signal)); onJobsUpdated(next); setError(""); }).catch(e => { if (!controller.signal.aborted) setError(String(e)); }); };
@@ -29,15 +36,13 @@ export function AnalysisWorkspace({ locale, jobs, initialJobID, onAnalyze, onJob
  }, [refreshVersion, initialJobID, onJobsUpdated, jobs.map(j => `${j.job_id}:${j.state}`).join("|")]);
  const terminal = selected && ["completed", "failed", "cancelled"].includes(selected.state);
  return <section className="page analysis-workspace">
-  <header className="analysis-page-header"><div><span className="eyebrow">CATENA / {zh ? "分析与改进" : "ANALYSIS & IMPROVEMENT"}</span><h1>{zh ? "从证据到改进" : "From evidence to improvement"}</h1><p>{zh ? "先读懂问题，再决定是否优化。" : "Understand the problem. Then decide what to improve."}</p></div>
-   <button className="primary-button" onClick={onAnalyze}>{zh ? "＋ 创建分析" : "+ New analysis"}</button>
-  </header>
+  <header className="analysis-page-header"><h1>{heading}</h1></header>
   {error && <p className="analysis-alert" role="alert">{error}</p>}
   <div className="analysis-layout">
    <aside className={`analysis-history ${historyOpen ? "is-open" : ""}`}>
-    <h2 className="analysis-history-heading">{zh ? "任务记录" : "Job history"}<span>{jobs.length}</span></h2>
-    <button className="analysis-history-toggle" aria-expanded={historyOpen} aria-controls="analysis-job-list" onClick={()=>setHistoryOpen(!historyOpen)}>{zh ? "任务记录" : "Job history"}<span>{jobs.length}<span className="analysis-history-indicator"> {historyOpen ? "−" : "+"}</span></span></button>
-    <nav id="analysis-job-list" aria-label={zh ? "任务记录" : "Job history"}>{jobs.map(j => <button className={`analysis-job-row ${selected?.job_id === j.job_id ? "is-selected" : ""}`} aria-current={selected?.job_id === j.job_id ? "true" : undefined} key={j.job_id} onClick={() => {onJobSelected(j.job_id);setHistoryOpen(false);}}>
+    <h2 className="analysis-history-heading">{zh ? "任务记录" : "Job history"}<span>{visible.length}</span></h2>
+    <button className="analysis-history-toggle" aria-expanded={historyOpen} aria-controls="analysis-job-list" onClick={()=>setHistoryOpen(!historyOpen)}>{zh ? "任务记录" : "Job history"}<span>{visible.length}<span className="analysis-history-indicator"> {historyOpen ? "−" : "+"}</span></span></button>
+    <nav id="analysis-job-list" aria-label={zh ? "任务记录" : "Job history"}>{visible.map(j => <button className={`analysis-job-row ${selected?.job_id === j.job_id ? "is-selected" : ""}`} aria-current={selected?.job_id === j.job_id ? "true" : undefined} key={j.job_id} onClick={() => {onJobSelected(j.job_id);setHistoryOpen(false);}}>
      <span className="analysis-job-meta"><span>{jobKind(j,zh)}</span><span className={`analysis-status status-${j.state}`}>{jobState(j.state,zh)}</span></span>
      <strong>{jobTitle(j,zh)}</strong><time dateTime={j.created_at}>{jobDate(j.created_at,locale)}</time>
     </button>)}</nav>
@@ -45,6 +50,10 @@ export function AnalysisWorkspace({ locale, jobs, initialJobID, onAnalyze, onJob
    {selected ? <article className="analysis-document" key={selected.job_id}>
     <header className="analysis-document-header"><div className="analysis-job-meta"><span>{jobKind(selected,zh)}</span><span className={`analysis-status status-${selected.state}`}>{jobState(selected.state,zh)}</span><time dateTime={selected.created_at}>{jobDate(selected.created_at,locale)}</time></div>
      <h2>{selected.pipeline === "analyze" ? (zh ? "Trace 分析报告" : "Trace analysis report") : (zh ? "候选改进与验证" : "Candidate improvement & evaluation")}</h2>
+     <dl className="report-participants">
+      <div><dt>{zh ? "分析 Agent" : "Analysis Agent"}</dt><dd>{selected.agent_definition ? `${selected.agent_definition.name} · v${selected.agent_definition.revision}` : (zh ? "内置分析 Agent" : "Built-in analysis Agent")}</dd></div>
+      <div><dt>{zh ? "分析对象" : "Target Agent"}</dt><dd>{targetName || (zh ? "历史记录未标注目标 Agent" : "Target not recorded for this historical run")}</dd></div>
+     </dl>
      <div className="analysis-context"><span>{selected.source_trace_ids.length || (selected.source_trace_id ? 1 : 0)} Trace</span><span>{zh ? "执行次数" : "Attempts"} {selected.attempt ?? 0}</span>{selected.analysis_job_id && <button className="text-button" onClick={()=>onJobSelected(selected.analysis_job_id!)}>{zh ? "↗ 查看来源分析" : "↗ Source analysis"}</button>}</div>
     </header>
     {selected.error && <p className="analysis-alert" role="alert">{selected.error}</p>}
@@ -54,16 +63,57 @@ export function AnalysisWorkspace({ locale, jobs, initialJobID, onAnalyze, onJob
        <div className="analysis-section-title"><h3>{zh ? "候选与验证" : "Candidate & evaluation"}</h3><span className="eyebrow">{selected.reviews?.some(r => r.artifact_id === a.id) ? (zh ? "已完成审阅" : "Reviewed") : a.validation_status === "review_required" ? (zh ? "等待人工审阅" : "Awaiting review") : (zh ? "尚未独立验证" : "Unverified")}</span></div>
        <Compare value={a.provenance} locale={locale} />
        <ArtifactPayload value={a.payload} onError={setError} />
+       {selected.reviews?.some(review => review.artifact_id === a.id && review.decision === "adopt") &&
+         (a.payload as { files?: Record<string, string> }).files?.["dsh-system-prompt.json"] &&
+         <div className="analysis-review">
+           {(["candidate", "baseline"] as const).map(version => <button key={version} className="secondary-button compact" onClick={() => {
+             void api.deliverVersion(selected.job_id, a.id, version).then(result => {
+               const blob = new Blob([result.artifact.files["dsh-system-prompt.json"]], { type: "application/json" });
+               const url = URL.createObjectURL(blob);
+               const link = document.createElement("a");
+               link.href = url;
+               link.download = `${version}-${result.artifact.id.slice(0, 12)}.json`;
+               link.click();
+               setTimeout(() => URL.revokeObjectURL(url), 1000);
+               return api.analysisJob(selected.job_id).then(job => onJobsUpdated([job]));
+             }).catch(cause => setError(String(cause)));
+           }}>{version === "candidate" ? (zh ? "导出已采纳版本" : "Export adopted version") : (zh ? "导出回退基线" : "Export rollback baseline")}</button>)}
+           {selected.deliveries?.filter(delivery => delivery.artifact_id === a.id).slice(-3).reverse().map((delivery, index) =>
+             <p key={index}>{delivery.version} · {delivery.exported_at} · {delivery.recorded_by}</p>)}
+         </div>}
        <Review locale={locale} key={a.id} jobID={selected.job_id} artifactID={a.id} ready={a.validation_status === "review_required"} review={selected.reviews?.find(r => r.artifact_id === a.id)} onSaved={job => onJobsUpdated([job])} />
       </>}
       <details className="analysis-technical"><summary>{zh ? "来源与执行详情" : "Provenance / evaluation"}</summary><pre>{JSON.stringify(a.provenance, null, 2)}</pre></details>
     </section>)}
     {terminal && !selected.artifacts?.length && <div className="analysis-empty"><h3>{zh ? "暂无分析产物" : "No artifacts"}</h3><p>{zh ? "本次执行未生成报告，可查看下方执行记录。" : "This execution produced no report. Inspect the execution details below."}</p></div>}
-    {selected.pipeline === "analyze" && selected.state === "completed" && <StartImprovement jobID={selected.job_id} locale={locale} onStarted={job=>{onJobsUpdated([job]);onJobSelected(job.job_id);}} />}
+    {selected.pipeline === "analyze" && selected.state === "completed" && <StartImprovement jobID={selected.job_id} locale={locale} onStarted={job=>{onJobsUpdated([job]);window.location.assign("/experiments?job=" + encodeURIComponent(job.job_id));}} />}
+    {selected.state === "completed" && selected.session_id && section !== "versions" &&
+      !jobs.some(job => job.previous_job_id === selected.job_id && ["queued", "running", "completed"].includes(job.state)) &&
+      <form className="analysis-review" onSubmit={async event => {
+        event.preventDefault();
+        const objective = String(new FormData(event.currentTarget).get("followup") ?? "").trim();
+        if (!objective) return;
+        const signature = JSON.stringify([selected.job_id, objective]);
+        if (continuation.current.signature !== signature) continuation.current = { signature, key: crypto.randomUUID() };
+        setContinuing(true);
+        setError("");
+        try {
+          const job = await api.continueAnalysisJob(selected, objective, continuation.current.key);
+          onJobsUpdated([job]);
+          onJobSelected(job.job_id);
+        } catch (cause) {
+          setError(String(cause));
+        } finally {
+          setContinuing(false);
+        }
+      }}>
+        <label>{zh ? "追问或补充要求" : "Follow-up instructions"}<textarea name="followup" required maxLength={4000} /></label>
+        <button className="primary-button compact" disabled={continuing}>{zh ? "继续会话" : "Continue session"}</button>
+      </form>}
     <footer className="analysis-document-footer">
      <details className="analysis-technical"><summary>{zh ? "任务与原始证据" : "Job & raw evidence"}</summary><dl><dt>Job ID</dt><dd>{selected.job_id}</dd><dt>{zh ? "分析目标" : "Objective"}</dt><dd>{selected.objective || "—"}</dd><dt>Runtime</dt><dd>{selected.adapter ?? "—"}</dd><dt>Trace</dt><dd>{selected.source_trace_ids.join(", ") || selected.source_trace_id || selected.source_conversation_id || "—"}</dd></dl><pre>{JSON.stringify(selected.evidence_pack, null, 2)}</pre></details>
      {selected.state === "failed" && selected.checkpoint != null && <details className="analysis-technical"><summary>{zh ? "失败执行记录" : "Failed execution evidence"}</summary><pre>{JSON.stringify(selected.checkpoint, null, 2)}</pre></details>}
-     <button className="text-button analysis-delete" disabled={!!selected.reviews?.length || (!terminal && selected.cancel_requested)} onClick={() => { if (terminal && !window.confirm(zh ? "删除此任务及其产物？此操作无法撤销。" : "Delete this analysis and its artifacts?")) return; void (terminal ? api.deleteAnalysisJob(selected.job_id).then(() => onJobDeleted(selected.job_id)) : api.cancelAnalysisJob(selected.job_id).then(next => onJobsUpdated(jobs.map(j => j.job_id === next.job_id ? next : j)))).catch(e => setError(String(e))); }}>{terminal ? (zh ? "删除任务" : "Delete") : (zh ? "取消任务" : "Cancel")}</button>
+     <button className="text-button analysis-delete" disabled={!!selected.reviews?.length || !!(selected.session_id && selected.state === "completed" && !jobs.some(job => job.previous_job_id === selected.job_id && job.state === "completed")) || (!terminal && selected.cancel_requested)} onClick={() => { if (terminal && !window.confirm(zh ? "删除此任务及其产物？此操作无法撤销。" : "Delete this analysis and its artifacts?")) return; void (terminal ? api.deleteAnalysisJob(selected.job_id).then(() => onJobDeleted(selected.job_id)) : api.cancelAnalysisJob(selected.job_id).then(next => onJobsUpdated(jobs.map(j => j.job_id === next.job_id ? next : j)))).catch(e => setError(String(e))); }}>{terminal ? (zh ? "删除任务" : "Delete") : (zh ? "取消任务" : "Cancel")}</button>
     </footer>
    </article> : <div className="analysis-document analysis-empty"><h2>{zh ? "从一条真实 Trace 开始" : "Start with a real Trace"}</h2><p>{zh ? "创建分析，定位问题并保留证据。是否优化，由你决定。" : "Create an analysis to identify problems and preserve evidence. You decide whether to improve."}</p><button className="primary-button" onClick={onAnalyze}>{zh ? "创建分析" : "New analysis"}</button></div>}
   </div>
@@ -85,13 +135,14 @@ function ProblemReport({value,locale}:{value:unknown;locale:"zh"|"en"}) {
 }
 
 function StartImprovement({jobID,locale,onStarted}:{jobID:string;locale:"zh"|"en";onStarted:(job:AnalysisJob)=>void}) {
- const [opened,setOpened]=useState(false),[cases,setCases]=useState<string[]>([]),[caseID,setCaseID]=useState(""),[baseline,setBaseline]=useState("Complete the supplied task faithfully."),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const [opened,setOpened]=useState(false),[cases,setCases]=useState<{ id: string; label: string }[]>([]),[caseID,setCaseID]=useState(""),[baseline,setBaseline]=useState("Complete the supplied task faithfully."),[error,setError]=useState(""),[busy,setBusy]=useState(false);
  const replay=useRef({signature:"",key:""});
- useEffect(()=>{if(opened)void api.evaluationCases().then(r=>setCases(r.cases.map(c=>c.id))).catch(e=>setError(String(e)));},[opened]);
+ useEffect(()=>{if(opened)void api.datasets().then(r=>setCases(r.datasets.filter(d=>d.analysis_job_id===jobID).map(d=>({id:d.id,label:d.train.harbor_id+" / "+d.validation.harbor_id})))).catch(e=>setError(String(e)));},[opened,jobID]);
  return <section className="analysis-decision" aria-label="Human improvement decision"><span className="eyebrow">{locale==="zh"?"下一步 · 由你决定":"NEXT · YOUR DECISION"}</span><h3>{locale==="zh"?"要针对这些问题生成候选吗？":"Generate a candidate for these findings?"}</h3><p>{locale==="zh"?"分析已保存。由你决定是否优化；也可以保留报告，结束本次分析。":"Analysis saved. You decide whether to improve; keeping the report ends the analysis."}</p>
- {!opened?<button className="primary-button compact" onClick={()=>setOpened(true)}>{locale==="zh"?"选择 Case，启动优化":"Choose to improve…"}</button>:<form onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");const signature=JSON.stringify([jobID,caseID,baseline]);if(replay.current.signature!==signature)replay.current={signature,key:crypto.randomUUID()};try{onStarted(await api.startImprovementJob(jobID,caseID,baseline,replay.current.key));}catch(cause){setError(String(cause));}finally{setBusy(false);}}}>
- <label htmlFor="improvement-case">Harbor Case</label><select id="improvement-case" required value={caseID} onChange={e=>setCaseID(e.target.value)}><option value="">{locale === "zh" ? "选择已确认的 Case" : "Select a confirmed Case"}</option>{cases.map(id=><option key={id}>{id}</option>)}</select>
- <label>Baseline AGENTS.md<textarea required maxLength={32768} value={baseline} onChange={e=>setBaseline(e.target.value)} /></label>
+ {!opened?<button className="primary-button compact" onClick={()=>setOpened(true)}>{locale==="zh"?"选择数据集，启动优化":"Choose to improve…"}</button>:<form onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");const signature=JSON.stringify([jobID,caseID,baseline]);if(replay.current.signature!==signature)replay.current={signature,key:crypto.randomUUID()};try{onStarted(await api.startImprovementJob(jobID,caseID,baseline,replay.current.key));}catch(cause){setError(String(cause));}finally{setBusy(false);}}}>
+ <label htmlFor="improvement-case">{locale === "zh" ? "数据集版本" : "Dataset version"}</label><select id="improvement-case" required value={caseID} onChange={e=>setCaseID(e.target.value)}><option value="">{locale === "zh" ? "选择已冻结的数据集" : "Select a frozen dataset"}</option>{cases.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select>
+ {cases.length === 0 && <p><a href="/datasets">{locale === "zh" ? "先冻结训练和验证用例" : "Freeze training and validation cases first"}</a></p>}
+ <label>DSH baseline personaPrefix<textarea required maxLength={32768} value={baseline} onChange={e=>setBaseline(e.target.value)} /></label>
  <button className="primary-button compact" type="submit" disabled={busy||!caseID}>{locale==="zh"?"人工确认，启动优化":"Confirm and start improvement"}</button><button className="secondary-button compact" type="button" onClick={()=>setOpened(false)} disabled={busy}>{locale==="zh"?"暂不优化":"Keep analysis only"}</button>
  {error&&<p role="alert">{error}</p>}</form>}</section>;
 }
@@ -112,6 +163,7 @@ function Compare({ value, locale }: { value: unknown; locale: "zh" | "en" }) {
  return <section className="analysis-compare" aria-label="Baseline / Candidate Compare"><h4>{zh ? "基线 / 候选对比" : "Baseline / Candidate Compare"}</h4>
   <p>{zh ? "每个 Case 各执行 1 次，不能证明普遍提升。缺失指标显示为 ?。" : "One trial per Case and arm does not establish general improvement. Missing metrics are unknown."}</p>
   {value.compare.map((pair, i) => <section key={i}><h5>{pair.case_id} · {pair.held_out ? (zh ? "独立验证 Case" : "held-out") : (zh ? "复用优化 Case" : "optimization Case reused")}</h5>
+   {Array.isArray(pair.regressed_metrics) && pair.regressed_metrics.length > 0 && <p role="status">{zh ? "检测到回归" : "Regressions"} · {pair.regressed_metrics.join(", ")}</p>}
    <div className="comparison-table"><table><thead><tr><th scope="col">{zh ? "方案" : "Arm"}</th><th scope="col">{zh ? "通过 / 执行次数" : "Verifier pass / trials"}</th><th scope="col">{zh ? "命令错误 / 工具调用" : "Nonzero command exits / tool calls"}</th><th scope="col">{zh ? "输入 / 输出 Token" : "Input / output tokens"}</th><th scope="col">{zh ? "耗时（秒）" : "Seconds"}</th><th scope="col">{zh ? "费用（USD）" : "USD"}</th></tr></thead>
     <tbody>{(["baseline", "candidate"] as const).map(arm => { const trial = pair[arm]; return <tr key={arm}><th scope="row">{zh ? (arm === "baseline" ? "基线" : "候选") : arm}</th><td>{trial?.valid && [0, 1].includes(trial.rewards?.reward) ? `${trial.rewards.reward} / 1` : "unknown"}</td><td>{trial?.nonzero_command_exits ?? "?"} / {trial?.tool_calls ?? "?"}</td><td>{trial?.input_tokens ?? "?"} / {trial?.output_tokens ?? "?"}</td><td>{trial?.seconds?.toFixed(2) ?? "?"}</td><td>{trial?.cost_usd?.toFixed(8) ?? "?"}</td></tr>; })}</tbody>
    </table></div>

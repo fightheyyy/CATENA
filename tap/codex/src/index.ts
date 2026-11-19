@@ -43,7 +43,7 @@ async function runConfigure(args: string[]): Promise<void> {
       ? input.api_key
       : "";
   const destination = await writePluginCredentials(pluginData, { apiKey, url });
-  process.stdout.write(`Catena Codex credentials configured at ${destination}\n`);
+  process.stdout.write(`OpenFlywheel Codex credentials configured at ${destination}\n`);
 }
 
 async function runImport(args: string[]): Promise<void> {
@@ -97,7 +97,7 @@ async function main(): Promise<void> {
     input = await readStdin<CodexHookInput>();
     await runCodexHook(input);
   } catch (error) {
-    if (process.env.CATENA_TRACE_DEBUG === "true") {
+    if (process.env.OPENFLYWHEEL_TRACE_DEBUG === "true") {
       console.error("[catena-runtime] Codex hook failed open", error);
     }
     // Runtime hooks are always fail-open.

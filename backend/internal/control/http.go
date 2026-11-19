@@ -22,14 +22,14 @@ type HTTPServer struct {
 	auth                AuthConfig
 	jobs                *analysisWorker
 	ingestion           *traceAdmission
-	managed             *managedPlatform
+	sandbox             SandboxConfig
 }
 
 //go:embed web/*
 var webAssets embed.FS
 
 type HTTPConfig struct {
-	Managed ManagedConfig
+	Sandbox SandboxConfig
 	Auth    AuthConfig
 	Engine  *EngineClient
 	Traces  TraceStore
@@ -39,7 +39,7 @@ type HTTPConfig struct {
 	Ingestion TraceIngestConfig
 }
 
-func NewHTTPHandler(store Store, config HTTPConfig) (*ManagedHTTPHandler, error) {
+func NewHTTPHandler(store Store, config HTTPConfig) (*ControlHandler, error) {
 	auth, analysisRuntime, traces, workers, ingestion := config.Auth, config.Engine, config.Traces, config.Workers, config.Ingestion
 	if workers.Workers == 0 {
 		workers = DefaultAnalysisWorkerConfig()
@@ -51,6 +51,9 @@ func NewHTTPHandler(store Store, config HTTPConfig) (*ManagedHTTPHandler, error)
 	if err := auth.Validate(); err != nil {
 		return nil, err
 	}
+	if config.Sandbox.URL != "" && len(auth.APITokenEncryptionKey) < 32 {
+		return nil, errors.New("workflow sessions require an encryption key of at least 32 characters")
+	}
 	if err := ingestion.validate(); err != nil {
 		return nil, err
 	}
@@ -59,32 +62,38 @@ func NewHTTPHandler(store Store, config HTTPConfig) (*ManagedHTTPHandler, error)
 		traces:          traces,
 		analysisRuntime: analysisRuntime,
 		auth:            auth.normalized(),
+		sandbox:         config.Sandbox,
 		ingestion:       &traceAdmission{config: ingestion, owners: make(map[string]int)},
 	}
 	server.traceSink = config.Ingress
 	if server.traceSink == nil {
 		server.traceSink, _ = traces.(TraceSink) // Test fallback; production readers do not implement TraceSink.
 	}
-	var managedErr error
-	server.managed, managedErr = startManaged(server, config.Managed)
-	if managedErr != nil {
-		return nil, managedErr
-	}
 	if analysisRuntime != nil {
 		workflow := analysisWorkflow{store: store, engine: analysisRuntime,
 			credentials: server.analysisModelCredentials, openQuery: server.openTraceInvestigation}
-		if server.managed != nil {
+		if server.sandbox.URL != "" {
 			workflow.openTurn = server.openWorkflow
 		}
 		pool, err := newAnalysisWorker(store, workers, workflow.execute)
 		if err != nil {
-			server.managed.close()
 			return nil, err
 		}
 		server.jobs = pool
+		pool.pool.launch(server.workflowEvents)
 	}
 	mux := http.NewServeMux()
-	server.registerManaged(mux)
+	mux.HandleFunc("GET /v1/agent-definitions", server.agentDefinitions)
+	mux.HandleFunc("POST /v1/agent-definitions", server.agentDefinitions)
+	mux.HandleFunc("PUT /v1/agent-definitions/{definition_id}", server.agentDefinitions)
+	mux.HandleFunc("POST /v1/flywheels", server.createFlywheel)
+	mux.HandleFunc("GET /v1/flywheels/{id}", server.getFlywheel)
+	mux.HandleFunc("POST /v1/flywheels/{id}/traces", server.linkFlywheelTrace)
+	mux.HandleFunc("POST /internal/brain/tool-intent", server.beginBrainTool)
+	mux.HandleFunc("POST /internal/brain/claim", server.claimBrainTurn)
+	mux.HandleFunc("POST /internal/brain/heartbeat", server.heartbeatBrainTurn)
+	mux.HandleFunc("POST /internal/brain/complete", server.completeBrainTurn)
+	mux.HandleFunc("POST /internal/harness/model/responses", server.workflowModel)
 	mux.HandleFunc("POST /internal/harness/turn", server.startWorkflowTurn)
 	mux.HandleFunc("POST /internal/harness/tool", server.workflowTool)
 	mux.HandleFunc("POST /internal/analysis-jobs/{job_id}/trace-query", server.queryInvestigationTrace)
@@ -94,9 +103,12 @@ func NewHTTPHandler(store Store, config HTTPConfig) (*ManagedHTTPHandler, error)
 	mux.HandleFunc("GET /v1/analysis-jobs/{job_id}", server.getAnalysisJob)
 	mux.HandleFunc("POST /v1/analysis-jobs/{job_id}/cancel", server.cancelAnalysisJob)
 	mux.HandleFunc("POST /v1/analysis-jobs/{job_id}/reviews", server.reviewAnalysisJob)
+	mux.HandleFunc("POST /v1/analysis-jobs/{job_id}/deliveries", server.deliverVersion)
 	mux.HandleFunc("DELETE /v1/analysis-jobs/{job_id}", server.deleteAnalysisJob)
 	mux.HandleFunc("GET /v1/artifacts", server.listArtifacts)
 	mux.HandleFunc("GET /v1/evaluation-cases", server.evaluationCases)
+	mux.HandleFunc("GET /v1/datasets", server.datasets)
+	mux.HandleFunc("POST /v1/datasets", server.datasets)
 	mux.HandleFunc("GET /healthz", server.health)
 	mux.HandleFunc("GET /readyz", server.ready)
 	mux.HandleFunc("GET /v1/system/status", server.systemStatus)
@@ -106,7 +118,7 @@ func NewHTTPHandler(store Store, config HTTPConfig) (*ManagedHTTPHandler, error)
 	mux.HandleFunc("GET /v1/auth/session", server.authSession)
 	mux.HandleFunc("GET /v1/auth/github", server.githubLogin)
 	mux.HandleFunc("GET /v1/auth/github/callback", server.githubCallback)
-	// Keep the callback already registered by existing Catena GitHub OAuth Apps
+	// Keep the callback already registered by existing OpenFlywheel GitHub OAuth Apps
 	// while the public Web and API share this server.
 	mux.HandleFunc("GET /api/auth/callback/github", server.githubCallback)
 	mux.HandleFunc("POST /v1/auth/logout", server.logout)
@@ -136,8 +148,7 @@ func NewHTTPHandler(store Store, config HTTPConfig) (*ManagedHTTPHandler, error)
 		panic(err)
 	}
 	mux.Handle("GET /", newSPAHandler(webRoot))
-	server.managed.start()
-	return &ManagedHTTPHandler{Handler: requestMiddleware(mux), workers: server.jobs, managed: server.managed}, nil
+	return &ControlHandler{Handler: requestMiddleware(mux), workers: server.jobs}, nil
 }
 
 type spaHandler struct {
@@ -165,7 +176,7 @@ func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	index, err := fs.ReadFile(h.root, "index.html")
 	if err != nil {
-		http.Error(w, "Catena Web is unavailable", http.StatusInternalServerError)
+		http.Error(w, "CATENA Web is unavailable", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -198,21 +209,19 @@ func (s *HTTPServer) systemStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":                    "ready",
-		"auth_mode":                 map[bool]string{true: "github", false: "local"}[s.auth.Enabled()],
-		"edge_ingest":               "available",
-		"analysis_protocol":         engineTurnRequestSchema,
-		"analysis_engine":           analysisRuntime.Status,
-		"trace_store":               traceStore,
-		"managed_execution_enabled": s.managed != nil,
+		"status":            "ready",
+		"auth_mode":         map[bool]string{true: "github", false: "local"}[s.auth.Enabled()],
+		"edge_ingest":       "available",
+		"analysis_protocol": engineTurnRequestSchema,
+		"analysis_engine":   analysisRuntime.Status,
+		"trace_store":       traceStore,
 	})
 }
 
 func (s *HTTPServer) runtimes(w http.ResponseWriter, r *http.Request) {
 	runtime := s.analysisRuntime.Probe(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
-		"runtimes":              []EngineManifest{runtime},
-		"target_runtime_hosted": s.managed != nil,
+		"runtimes": []EngineManifest{runtime},
 	})
 }
 

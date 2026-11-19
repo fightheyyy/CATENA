@@ -1,4 +1,4 @@
-"""Catena Coding Agent runtime parser CLI."""
+"""CATENA Coding Agent runtime parser CLI."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ RUNTIMES = ("codex", "claude")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="catena", description="Catena coding-agent evidence runtime")
+    parser = argparse.ArgumentParser(prog="openflywheel", description="CATENA coding-agent evidence runtime")
     parser.add_argument("--version", action="version", version=f"catena-runtime {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     trace = commands.add_parser("trace", help="parse or upload coding-agent runtime evidence")
@@ -32,7 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     importer.add_argument("path")
     importer.add_argument("--session-id", default="", help="validate the Runtime-native session id")
     importer.add_argument("--otlp", action="store_true", help="render OTLP JSON instead of the canonical graph")
-    importer.add_argument("--upload", action="store_true", help="upload to Catena after parsing")
+    importer.add_argument("--upload", action="store_true", help="upload to CATENA after parsing")
     importer.add_argument("--trace-id", default="", help="Codex-only canonical trace filter")
     return parser
 
@@ -45,7 +45,7 @@ def _read_hook_input() -> dict[str, Any]:
 
 
 def _codex_bundle() -> Path:
-    override = os.environ.get("CATENA_CODEX_RUNTIME", "").strip()
+    override = os.environ.get("OPENFLYWHEEL_CODEX_RUNTIME", "").strip()
     if override:
         return Path(override).expanduser()
     return Path(__file__).resolve().parents[1] / "codex" / "plugins" / "tracing" / "dist" / "index.mjs"
@@ -70,13 +70,13 @@ def _run_hook(runtime: str) -> int:
         try:
             return 0 if _run_codex([], stdin=sys.stdin) == 0 else 0
         except Exception as error:
-            if os.environ.get("CATENA_TRACE_DEBUG", "").lower() == "true":
+            if os.environ.get("OPENFLYWHEEL_TRACE_DEBUG", "").lower() == "true":
                 print(f"[catena-runtime] Codex hook failed open: {error}", file=sys.stderr)
             return 0
     try:
         run_claude_hook(_read_hook_input())
     except Exception as error:
-        if os.environ.get("CATENA_TRACE_DEBUG", "").lower() == "true":
+        if os.environ.get("OPENFLYWHEEL_TRACE_DEBUG", "").lower() == "true":
             print(f"[catena-runtime] Claude hook failed open: {error}", file=sys.stderr)
     return 0
 

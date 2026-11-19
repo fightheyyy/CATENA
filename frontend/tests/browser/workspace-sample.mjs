@@ -10,7 +10,7 @@ export function populateWorkspace(state) {
     { ...agent, agent_id: "research-fixture", display_name: "研究助手", runtime_kind: "generic", trace_count: 1, span_count: 8 },
   ];
   const titles = [
-    "把 Catena 的首页，变成一个舒服的工作空间",
+    "把 CATENA 的首页，变成一个舒服的工作空间",
     "梳理这周的产品思考，保留有用的决定",
     "为什么这次部署变慢了？一起检查请求链路",
     "为新功能补上空状态和错误恢复",
@@ -28,7 +28,7 @@ export function populateWorkspace(state) {
   state.completedJob.artifacts[0].payload.files["AGENTS.md"] = "# 先确认结果，再开始下一步\n每次执行完一个动作，先检查实际结果。";
   state.completedJob.source_trace_ids = state.traces.slice(0, 2).map(t=>t.trace_id);
   state.memories = [
-    "Catena 的界面应该精简、优美，让人愿意每天打开。复杂的运行详情可以按需展开，内容本身应该优先。",
+    "CATENA 的界面应该精简、优美，让人愿意每天打开。复杂的运行详情可以按需展开，内容本身应该优先。",
     "产品需要连接多个 Agent，把经历、记忆与可复用产出放在同一个空间。",
     "每个结论都要保留它的来源，方便回到当时的对话或 Trace 重新理解。",
     "上线前先在本地验证主要流程，尤其是空状态、错误提示和手机阅读体验。",

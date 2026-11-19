@@ -9,9 +9,9 @@ import (
 func abOpen(ctx context.Context, dsn string) (*ClickHouseTraceStore, error) {
 	return OpenOTelTraceStore(ctx, dsn)
 }
-func abHandler(t *testing.T, s Store, ch *ClickHouseTraceStore, c TraceIngestConfig) *ManagedHTTPHandler {
+func abHandler(t *testing.T, s Store, ch *ClickHouseTraceStore, c TraceIngestConfig) *ControlHandler {
 	t.Helper()
-	sink, e := NewCollectorTraceSink(os.Getenv("CATENA_AB_GATEWAY"))
+	sink, e := NewCollectorTraceSink(os.Getenv("OPENFLYWHEEL_AB_GATEWAY"))
 	if e != nil {
 		t.Fatal(e)
 	}

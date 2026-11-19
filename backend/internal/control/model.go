@@ -34,7 +34,7 @@ type APIToken struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
-// AnalysisModelConfig is owner-scoped configuration for Catena's embedded
+// AnalysisModelConfig is owner-scoped configuration for OpenFlywheel's embedded
 // Analysis Runtime. EncryptedAPIKey is storage-only and must never be
 // serialized into a response, Job, Candidate, log or Evidence Pack.
 type AnalysisModelConfig struct {
@@ -160,15 +160,19 @@ type AnalysisEvidencePack struct {
 }
 
 type AnalysisJob struct {
-	SourceAnalysisJobID  string          `json:"analysis_job_id,omitempty"`
-	AnalysisInput        json.RawMessage `json:"analysis_input,omitempty"`
-	Reviews              []HumanReview   `json:"reviews,omitempty"`
-	SourceConversationID string          `json:"source_conversation_id,omitempty"`
-	Pipeline             string          `json:"pipeline,omitempty"`
-	Adapter              string          `json:"adapter,omitempty"`
-	Options              json.RawMessage `json:"options,omitempty"`
-	Artifacts            []Artifact      `json:"artifacts"`
-	Checkpoint           json.RawMessage `json:"checkpoint,omitempty"`
+	AgentDefinition      json.RawMessage   `json:"agent_definition,omitempty"`
+	SessionID            string            `json:"session_id,omitempty"`
+	PreviousJobID        string            `json:"previous_job_id,omitempty"`
+	SourceAnalysisJobID  string            `json:"analysis_job_id,omitempty"`
+	AnalysisInput        json.RawMessage   `json:"analysis_input,omitempty"`
+	Deliveries           []json.RawMessage `json:"deliveries,omitempty"`
+	Reviews              []HumanReview     `json:"reviews,omitempty"`
+	SourceConversationID string            `json:"source_conversation_id,omitempty"`
+	Pipeline             string            `json:"pipeline,omitempty"`
+	Adapter              string            `json:"adapter,omitempty"`
+	Options              json.RawMessage   `json:"options,omitempty"`
+	Artifacts            []Artifact        `json:"artifacts"`
+	Checkpoint           json.RawMessage   `json:"checkpoint,omitempty"`
 
 	Attempt            int                      `json:"attempt,omitempty"`
 	NextAttemptAt      *time.Time               `json:"next_attempt_at,omitempty"`

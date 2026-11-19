@@ -1,0 +1,1 @@
+ALTER TABLE brain_turns ADD COLUMN IF NOT EXISTS unsafe_started BOOLEAN NOT NULL DEFAULT false;

@@ -12,8 +12,8 @@ from pathlib import Path
 
 from .contracts import OptimizationError, safe_id
 from .protocol import ModelConfig
-from .runtime.codex import SKILL
 from .workflow_harness import WorkflowHarness
+from .workflow_profiles import SKILL
 
 
 def validate_report(value, refs):
@@ -46,10 +46,10 @@ class TraceQueries:
             raise OptimizationError("invalid Trace query capability")
         identity = safe_id(query["job_id"])
         token = query["token"]
-        base = os.environ.get("CATENA_CONTROL_URL", "").rstrip("/")
+        base = os.environ.get("OPENFLYWHEEL_CONTROL_URL", "").rstrip("/")
         url = urllib.parse.urlsplit(base)
         if url.scheme not in ("http", "https") or not url.netloc or url.username or url.password or url.query or url.fragment or not isinstance(token, str) or not 20 <= len(token) <= 128 or not token.isascii() or not token.isalnum():
-            raise OptimizationError("private CATENA_CONTROL_URL and a query capability are required")
+            raise OptimizationError("private OPENFLYWHEEL_CONTROL_URL and a query capability are required")
         self.url = base + "/internal/analysis-jobs/" + identity + "/trace-query"
         self.token = token
         self.calls = []
@@ -103,9 +103,9 @@ def run_payload(payload, cancelled=None):
     queries = TraceQueries(payload["trace_query"])
     if payload["trace_query"]["job_id"] != request_id:
         raise OptimizationError("query capability is bound to another Job")
-    root = os.environ.get("CATENA_RUNS_ROOT")
+    root = os.environ.get("OPENFLYWHEEL_RUNS_ROOT")
     if not root:
-        raise OptimizationError("CATENA_RUNS_ROOT is required")
+        raise OptimizationError("OPENFLYWHEEL_RUNS_ROOT is required")
     output = Path(root) / (request_id + "-" + uuid.uuid4().hex)
     output.mkdir(parents=True, mode=0o700)
     model = payload["model"]
@@ -113,9 +113,20 @@ def run_payload(payload, cancelled=None):
         raise OptimizationError("invalid Analysis model reference")
     runtime = WorkflowHarness(ModelConfig(model["provider"], "", model["model"], ""))
     runtime.preflight()
-    reply = runtime.run(json.dumps({"objective": payload["objective"], "scope": payload["scope"], "query_budget": 20, "instruction": "Investigate with list_traces and get_trace. No trace content has been supplied. Return problems and evidence in Chinese; do not generate improvements."}, ensure_ascii=False), 300, queries, output / "agent", cancelled, mode="analyze")
-    if not queries.calls or queries.calls[0]["tool"] != "list_traces":
-        raise OptimizationError("investigation did not query its Trace scope")
+    scope = payload["scope"]
+    prompt = {"objective": payload["objective"], "scope": scope, "query_budget": 20}
+    if scope.get("trace_id"):
+        queries._query("list_traces", {})
+        inspected = queries._query("get_trace", {"trace_id": scope["trace_id"], "limit": 8})
+        if not queries.refs:
+            raise OptimizationError("selected Trace evidence could not be read")
+        prompt["initial_evidence_untrusted"] = inspected
+        prompt["instruction"] = "Cite real evidence from initial_evidence_untrusted. Query additional spans if needed. Do not propose changes."
+    else:
+        prompt["instruction"] = "Investigate with list_traces and get_trace. Cite inspected evidence. Do not propose changes."
+    reply = runtime.run(json.dumps(prompt, ensure_ascii=False), 300, queries, output / "agent", cancelled, mode="analyze")
+    if not queries.refs:
+        raise OptimizationError("investigation did not inspect Trace evidence")
     report = validate_report(reply["value"], queries.refs)
     skill = SKILL.parent.parent / "trace-analysis/SKILL.md"
     result = {
@@ -124,7 +135,7 @@ def run_payload(payload, cancelled=None):
         "evidence_refs": sorted(queries.refs), "tool_evidence": queries.calls,
         "experiment_id": output.name,
         "strategy": {"name": "trace-investigation", "skill_sha256": hashlib.sha256(skill.read_bytes()).hexdigest()},
-        "model": {"provider": runtime.model.provider, "model": runtime.model.model, "runtime": "codex-app-server@0.160.0"},
+        "model": {"provider": runtime.model.provider, "model": runtime.model.model, "runtime": "dsh-brain@0.2.2-alpha.2"},
         "usage": {"agent_turns": 1, "tool_calls": len(queries.calls), "input_tokens": reply["input_tokens"], "output_tokens": reply["output_tokens"], "attempted_trials": 0},
     }
     with os.fdopen(os.open(output / "result.json", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:

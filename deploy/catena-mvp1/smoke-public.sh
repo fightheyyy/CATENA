@@ -30,8 +30,8 @@ for service in "${required_services[@]}"; do
   fi
 done
 
-origin="https://${CATENA_DOMAIN}"
-redirect="$(curl -fsSI "http://${CATENA_DOMAIN}/readyz" | awk 'BEGIN{IGNORECASE=1} /^location:/ {gsub(/\r/,""); print $2}')"
+origin="https://${OPENFLYWHEEL_DOMAIN}"
+redirect="$(curl -fsSI "http://${OPENFLYWHEEL_DOMAIN}/readyz" | awk 'BEGIN{IGNORECASE=1} /^location:/ {gsub(/\r/,""); print $2}')"
 if [[ "$redirect" != "${origin}/readyz" ]]; then
   echo "HTTP did not redirect to the expected HTTPS origin" >&2
   exit 1
@@ -57,4 +57,4 @@ if [[ "$ingest_status" != "401" && "$ingest_status" != "404" ]]; then
   exit 1
 fi
 
-echo "Catena public smoke passed at ${origin}"
+echo "OpenFlywheel public smoke passed at ${origin}"

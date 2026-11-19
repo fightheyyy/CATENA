@@ -60,7 +60,7 @@ python evals/rg-missing-search/check_environment.py .local/skill-study/rg-missin
 python -m catena_tap.skill_experiment evals/rg-missing-search/manifest.json --output .local/skill-study/rg-missing-run
 ```
 
-Catena 的平台运行时确定为 OpenAI Agents SDK；这里的 Codex CLI 是被评测的目标
+OpenFlywheel 的平台运行时确定为 OpenAI Agents SDK；这里的 Codex CLI 是被评测的目标
 Agent，二者职责不同。本 Case 验收不宣称已接入 E2B 或 Harbor。
 
 ## 本次结果（2026-10-03）
@@ -80,7 +80,7 @@ candidate 轨迹有 2 次读取 Skill 的命令，但这不能证明 Skill 在�
 ## SDK + CLIProxyAPI GPT-5.5 有效对照
 
 代理从独立本地配置启动，复用用户已有认证，去掉旧请求 payload 改写规则；
-Catena 的分析模型已配置并通过现有 engine 的一次真实模型调用。
+OpenFlywheel 的分析模型已配置并通过现有 engine 的一次真实模型调用。
 
 SDK 评测使用与模型完全相同的 PowerShell 工具做缺失 rg 预检。
 工具仅接受只读 literal 命令，禁止外部路径、变量表达式、写入、重定向和

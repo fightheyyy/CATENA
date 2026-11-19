@@ -28,7 +28,7 @@ func DefaultAnalysisWorkerConfig() AnalysisWorkerConfig {
 
 func AnalysisWorkerConfigFromEnv(get func(string) string) (AnalysisWorkerConfig, error) {
 	c := DefaultAnalysisWorkerConfig()
-	for name, dst := range map[string]*int{"CATENA_JOB_WORKERS": &c.Workers, "CATENA_JOB_MAX_ATTEMPTS": &c.MaxAttempts} {
+	for name, dst := range map[string]*int{"OPENFLYWHEEL_JOB_WORKERS": &c.Workers, "OPENFLYWHEEL_JOB_MAX_ATTEMPTS": &c.MaxAttempts} {
 		if v := get(name); v != "" {
 			n, err := strconv.Atoi(v)
 			if err != nil {
@@ -37,7 +37,7 @@ func AnalysisWorkerConfigFromEnv(get func(string) string) (AnalysisWorkerConfig,
 			*dst = n
 		}
 	}
-	for name, dst := range map[string]*time.Duration{"CATENA_JOB_LEASE_TTL": &c.LeaseTTL, "CATENA_JOB_HEARTBEAT": &c.HeartbeatInterval, "CATENA_JOB_POLL_INTERVAL": &c.PollInterval, "CATENA_JOB_TIMEOUT": &c.JobTimeout, "CATENA_JOB_RETRY_BASE": &c.RetryBase, "CATENA_JOB_RETRY_MAX": &c.RetryMax} {
+	for name, dst := range map[string]*time.Duration{"OPENFLYWHEEL_JOB_LEASE_TTL": &c.LeaseTTL, "OPENFLYWHEEL_JOB_HEARTBEAT": &c.HeartbeatInterval, "OPENFLYWHEEL_JOB_POLL_INTERVAL": &c.PollInterval, "OPENFLYWHEEL_JOB_TIMEOUT": &c.JobTimeout, "OPENFLYWHEEL_JOB_RETRY_BASE": &c.RetryBase, "OPENFLYWHEEL_JOB_RETRY_MAX": &c.RetryMax} {
 		if v := get(name); v != "" {
 			n, err := time.ParseDuration(v)
 			if err != nil {
@@ -166,12 +166,11 @@ func (w *analysisWorker) attempt(parent context.Context, l AnalysisLease, j Anal
 	}
 }
 
-// ManagedHTTPHandler owns background workers; callers must close it during
+// ControlHandler owns background workers; callers must close it during
 // shutdown. HTTP requests do not own task lifetime.
-type ManagedHTTPHandler struct {
+type ControlHandler struct {
 	http.Handler
 	workers *analysisWorker
-	managed *managedPlatform
 }
 
-func (h *ManagedHTTPHandler) Close() error { h.workers.close(); h.managed.close(); return nil }
+func (h *ControlHandler) Close() error { h.workers.close(); return nil }

@@ -1,111 +1,153 @@
-<p align="center"><img src="frontend/public/catena-mark.svg" width="72" alt="CATENA" /></p>
+# OpenFlywheel
 
-# CATENA
+**Agent Reliability & Eval CI Harness — 面向生产 Agent 的数据飞轮与防回归评测基建**
 
-**Multi-tenant Managed Agent Infrastructure & Reliability Platform**
+> **一句话定位**：Agent 时代的 **「Sentry + GitHub Actions CI」**——用工程确定性框住大模型的不确定性，把线上业务 Agent 的真实失败（Trace），安全、可复现、防过拟合地转化为经过隔离验证的 Prompt / Skill 版本升级。  
+> *(本仓库开源项目名为 **OpenFlywheel**，内置控制台与产品名称为 **CATENA**。)*
 
-Analysis、Improvement 与 Managed 使用统一 Codex Agent Harness，在 OpenSandbox 内执行。Harbor 评测和人工 Review 由可信工作流管理。
+![OpenFlywheel — Agent Reliability & Eval CI Harness](docs/images/openflywheel-architecture.jpg)
 
-CATENA 从真实 Agent Trace 中定位问题，由人工决定是否生成候选，再通过 Harbor 独立验证并记录改进决策。
+---
 
-```text
-Agent Trace → Evidence → Codex Analysis → Problem / Evidence
-                                               │
-                                        人工决定是否优化
-                                               ↓
-                    Codex Improvement → 冻结 Candidate
-                                               ↓
-                           Harbor Baseline / Candidate
-                                               ↓
-                                     Compare → Human Review
-```
+## 我们是什么，以及我们「不是」什么
 
-## 产品范围
+做 Agent 基础设施最容易陷入两个误区：一是做成又一个低代码 Agent 搭建工具，二是鼓吹“大模型看一眼日志就自动改 Prompt 上线”的伪闭环。OpenFlywheel 的定位非常克制且明确：
 
-面向维护 Coding Agent 的开发者，保留工程业务，并新增本地托管执行：
+- **❌ 不是 Dify / Coze 类通用 Agent 搭建平台**：OpenFlywheel **不托管**你的生产业务 Agent（Codex、Claude Code 或企业内部 Agent 依然运行在你自己的环境里）。
+- **❌ 不是“全自动魔法进化”**：在没有隔离盲测与人工确认前，严禁任何模型产物自动修改线上部署。
+- **✅ 是 Agent 数据飞轮与防回归评测基建**：类比传统软件工程成熟了 30 年的 CI/CD 确定性闭环，为非确定性的 Agent 迭代补齐四层工程契约：
 
-| 用户动作 | 当前入口 | 得到什么 |
-|---|---|---|
-| 托管 Coding Agent | `/agent-sessions`、`/agent-runs`、`/sandboxes`、`/resources` | 持久 Run、真实 Codex、事件、快照恢复与配额 |
-| 找到值得调查的执行记录 | 经历 `/traces` | 原始 Trace、工具调用、错误和执行上下文 |
-| 调查问题，决定是否优化 | 产出 `/evolution?job=…` 的分析报告 | 问题、证据引用、根因假设和不确定性 |
-| 验证候选，决定采纳或拒绝 | 同一入口的改进任务 | 候选文件、Harbor 对比、人工决定 |
+| 传统软件工程（确定性世界） | Agent 工程的真实痛点 | OpenFlywheel 的工程映射 |
+| :--- | :--- | :--- |
+| **Sentry**（捕获线上报错现场） | Trace 堆成日志山，且 **`Span error ≠ 任务失败`** | **① Sentry Layer（因果证据数据面）**：OTLP → Kafka → ClickHouse 高吞吐、零丢失、可精确引用 `trace_id/span_id` 的证据链路 |
+| **写回归单测**（锁死复现条件） | 拍脑袋改 Prompt 极易过拟合、引发隐性回归 | **② Test Layer（冻结评测契约）**：任务指令、环境与外部 Verifier 计算 `SHA-256` 指纹冻结；**Held-out 验证集物理隔离**，绝不进入优化器上下文 |
+| **GitHub Actions Runner** | 长耗时取证/评测跑一半崩溃怎么办？不可信 Trace 触发 Prompt Injection 偷密钥怎么办？Shell 副作用重跑怎么办？ | **③ CI Runner Layer（高可靠内部执行底座）**：Go/PG 双状态机 + Fencing Token 防脑裂 + 加密 Checkpoint 续传 + 写前 `tool-intent` 副作用熔断 + 懒加载无密钥 OpenSandbox |
+| **PR + Code Review + Rollback** | 工业界绝不信任 AI 无审批直接发版 | **④ PR & Release Layer（可验证补丁 + 人工门禁）**：Harbor 新鲜 Docker 容器双盲对照（Pass@1 / Regression / Token 成本），**Human-in-the-loop 审批放行并保留一键回滚基线** |
 
-调查报告和改进实验目前共用产出页，不是三个独立工作台。连接、Agent 和设置只提供必要的接入与配置。
+> **关于底层 Agent Infra 的定位说明**：正如 GitHub Actions 的产品定位是 CI/CD 基建（而不是卖通用云服务器），但其底层必须具备极高可靠的 Runner 调度、沙箱隔离与密钥保护——OpenFlywheel 中的 Managed Execution Harness 同样**不是对外售卖的通用 Agent 托管云，而是驱动数据飞轮内部长周期、有副作用风险的取证、优化与评测任务的「高可靠 CI Runner 心脏」**。
 
-当前采用 **Go 控制面 + OpenSandbox Codex App Server + 可信 Workflow Engine + 独立 Harbor**。Skill 是内部策略扩展手段，不建设插件市场；工程记忆先保留版本化记录。暂不扩展新的 Runtime、Memory 检索、自动采用或通用 Code Patch。
+---
 
-原工程工作流的下一验收仍是：让一位外部开发者在没有作者陪同的情况下，完成一次 Trace → 调查 → 人工选择优化 → 评测 → Review。这个目标尚未验收。
+## 核心闭环：分析部分如何工作？
 
-## 架构
+在 OpenFlywheel 的设计里，**分析（Analysis）不是让昂贵的大模型对着每一条日志写“诊断小作文”**，而是参考 Sentry 设计的**「两级漏斗」**：
 
-| 模块 | 职责 |
-|---|---|
-| Tap + Go Ingress + Collector + Kafka + ClickHouse | 可信身份接入、持久缓冲、官方 Exporter 写入与租户隔离查询 |
-| Go + PostgreSQL | 认证、Owner 隔离、Evidence、持久 Job Queue、Artifact、版本与人工决定 |
-| Codex App Server | 同一个 Runtime；Analysis 通过 Trace 工具自主多轮取证，Improvement 生成候选 |
-| CATENA Workflow | 明确阶段、预算、候选冻结与对照顺序 |
-| Harbor | 目标 Agent、Environment、Job、Trial、Verifier 与执行产物 |
-| React | Trace 浏览、报告、人工启动优化、Compare 和 Review |
+1. **第 1 级 · 零模型成本的确定性初筛与聚类（Deterministic Triage）**：先通过规则扫描与聚合（如未恢复的 Shell 非零退出码、重复工具调用死循环等）从数千条 Trace 中收敛出高频异常信号簇，同时严守 **`Span error ≠ 任务失败`** 的工程红线（不把工具重试或非零退出码直接当失败）。
+2. **第 2 级 · 证据受限的深度取证（Evidence-Grounded Diagnosis）**：仅对目标样本派出内部受控 Brain Worker 精查——强制每条发现绑定已核查的完整 `trace_id/span_id`、强制分离**「观察事实 / 根因假设 / 不确定性」**，并在存在疑点时支持基于加密 Checkpoint 的**多轮人工追问续查**。
+3. **桥接下游 Test Layer**：确认可行动（`actionable`）的根因与冻结后的 Harbor 复现/验证用例绑定，进入候选补丁生成、新鲜容器双盲对照与人工审批导出，上线后通过 `POST /v1/flywheels/{id}/traces` 将新版本 Trace 回流闭环。
 
-分析先用 `list_traces` / `get_trace` 查询证据、检验假设，再输出问题报告；不会自动进入优化。候选当前支持 `AGENTS.md` 和 Skill 文本；采用只记录决定，不自动安装文件。
-Go 保留 Lease / Heartbeat / Fencing、幂等、重试、取消和超时。工程记忆目前是可追溯的 Evidence / Candidate / Compare / Review 记录，没有检索或自动回注。
+---
 
-Harness² 只提供 Propose / Compose 方法启发，已不是运行依赖。OpenViking 和旧 Memory API/UI 已退役。
+## 核心工程设计与关键 Trade-off
 
-## 托管 Agent 本地启动
+### 1. 高可靠内部执行引擎：双状态机、防脑裂与副作用安全
+- **双状态机解耦**（[brain_turns.go](backend/internal/control/brain_turns.go)）：业务工作流编排（`spiral_evolution_jobs`）与单回合执行权（`brain_turns`）彻底分表、互不抢占队列；通过 PostgreSQL `FOR UPDATE OF b SKIP LOCKED` 实现并发 Worker 原子认领。
+- **父子双重 Fencing Token 防脑裂**：每次认领单调递增 `fence`，并在心跳续约、工具调用与结果提交时联合校验父 Job 的 `fencing_token == b.job_fence`。旧 Worker 假死恢复后的任何延迟写回均被 100% 拒绝。
+- **崩溃恢复边界与写前 `tool-intent` 门禁**（[worker.ts](engine/brain/worker.ts) / [runtime.ts](engine/brain/runtime.ts)）：
+  - 原生 DSH JSONL Context Checkpoint 加密落盘至 PostgreSQL；Worker 收到 `SIGTERM` 时停止接单并优雅排空，遭遇 `SIGKILL` 时租约到期由其他节点跨进程恢复上下文。
+  - **关键取舍**：纯推理或只读 Trace 查询 Turn 崩溃可自动安全接管；但一旦涉及 `shell` 副作用操作，必须在执行前向控制面登记 `tool-intent`（标记 `unsafe_started`）。若登记后崩溃，系统**拒绝自动重跑**并冻结转交人工审查，杜绝有副作用命令被重复执行。
 
-macOS + Docker Desktop，Go 1.25 / Python 3.12 / Node 24 / pnpm 10.24：
+### 2. 最小权限与懒加载沙箱：常驻 Worker + Turn 级 OpenSandbox
+- **为什么不每个 Turn 启动一个容器？** 绝大多数取证 Turn 仅调用受控的 `list_traces` / `get_trace`，常驻 TypeScript/Bun Worker 并发托管多个隔离的 Cordis Context，仅在显式授权并触发 `shell` 工具时通过官方 JS SDK 按需拉起 **OpenSandbox**（禁外网 egress、Turn 结束自动销毁），大幅降低冷启动开销。
+- **密钥零入沙箱**：模型 Provider 凭据仅存于 Go 控制面，Worker 只持有短生命周期 Capability Token；所有工具白名单由 Go 服务端独立强校验，防止不可信 Trace 中的 Prompt Injection 泄露模型凭据或越权调用。
+
+### 3. 高吞吐、零丢失、重投读幂等的 Trace 数据面
+- **明确的确认与背压边界**（[TRACE_DATA_PLANE.md](docs/TRACE_DATA_PLANE.md)）：Go Ingress 强行覆写客户端不可信的 `owner.id` / `agent.id` 并实施并发与 30 MiB 包体限流；Gateway 与 Consumer 禁用异步内存队列（`sending_queue.enabled: false`、`async_insert: false`），Kafka `required_acks: -1`，Consumer 在 ClickHouse 实际 `INSERT` 完成后才提交位点。
+- **读幂等与查询优化**：ClickHouse 使用 `ReplacingMergeTree(CatenaIngestedAt)`，排序键 `(CatenaOwnerId, TraceId, SpanId)` 并按 Owner 稳定哈希分 16 区，读视图执行 `FINAL` 确保 At-least-once 重投下逻辑不重复、跨租户互不覆盖；列表查询仅扫物化窄列，详情页按需解码完整大 Payload 元数据，避免大列全扫 OOM。
+
+### 4. 防数据泄漏的容器化评测闭环
+- **防刷分与防过拟合**（[improvement.py](engine/catena_engine/improvement.py)）：每个评测用例连同指令、环境配方与外部 Verifier 计算 `SHA-256` 指纹冻结；Held-out 验证集指令与 Reward 物理隔离，绝不进入优化器上下文。
+- **先冻结后对照**：候选 Prompt/Skill 产出后先冻结为不可变产物，再由 **Harbor** 在新鲜 Docker 容器中对 Baseline 与 Candidate 做独立双盲对照，保留原生轨迹、Verifier 得分、回归项与 Token 开销，未获人工 Adopt 审批严禁导出，并同时提供 Baseline 回滚包。
+
+---
+
+## 实测证据与验收数据
+
+> 以下所有数据均来自本仓库可复现的真实容器压测与集成验证，严格区分**系统压测指标**、**真实 Trace 研究**与**端到端冒烟验证**，不混淆口径。
+
+### 1. Trace 数据面压测与故障注入实测
+环境：4 核 / 32 GiB 同机，Go 1.25 + OTel Collector `0.137.0` + Kafka `3.9.1`（3 节点 KRaft，RF=3 / minISR=2）+ ClickHouse `25.10` + PostgreSQL 17；约 `3.38 KB/Span`、20 租户。详见 [容量阶梯报告](docs/benchmarks/trace-capacity-20261108.md) 与 [数据面验收报告](docs/benchmarks/trace-collector-kafka-20261108.md)。
+
+| 验证项 | 实测结果 | 校验口径与结论 |
+| :--- | :--- | :--- |
+| **60s 稳态写入基线**（目标 1,000 Span/s） | 窗口实际落库 **`995.0 Span/s`**（60,000 Span 零丢数） | 429 / 503 为 `0 / 0`，排空 `0.32s`，所有 Span 逐项核对 Owner/TraceId/SpanId 一致 |
+| **12 分区 / 2 Gateway / 2 Consumer 延迟** | 入口 → Kafka P99 **`106.9 ms`** · 落库 P99 **`106.3 ms`** | 含真实 PG 鉴权、身份覆写与 `meta.v1` 元数据落库开销 |
+| **高压背压探索**（2k–20k Span/s） | 窗口峰值落库 **`1,998.3 Span/s`** | 验证有界并发与 429 背压保护；所有获 HTTP 200 的 Span 排空后零丢失 |
+| **千租户列表查询**（1,000 Owner） | P95 **`157.8 ms`** · P99 **`186.7 ms`** | `EXPLAIN` 命中 Owner+TraceId 主键与哈希分区，窄列物化避免全列 OOM |
+| **故障注入①：CH 停机 + 全杀 Consumer** | **`10,000` Span 零丢数** · 恢复后 **`9.43 s`** 排空 | ClickHouse 停机 10s 叠加 `SIGKILL` 全部 Consumer，12 分区位点不前移，恢复后 lag 归零 |
+| **故障注入②：强杀 1 个 Kafka Broker** | **`20,000` Span 全部确认校验通过** | 触发 25 次 429，经有界退避重试后逐项身份核对零丢失 |
+| **重投去重与跨租户隔离** | 3 份物理副本逻辑读出 **1 条 Span** | 暂停后台合并下通过 `ReplacingMergeTree + FINAL` 验通；跨 Owner 同 ID 互不覆盖 |
+
+### 2. Managed Execution Harness 容错与安全验收
+详见 [ACCEPTANCE.md](docs/ACCEPTANCE.md)：
+- **分布式容错与恢复**：真实 PostgreSQL + Docker 多 Worker 测试通过——并发多租户 Session 隔离、真实 `SIGKILL` 跨节点接管、加密 JSONL Context 恢复、旧 Fence 100% 拒绝、旧 Capability 撤销、`SIGTERM` 活跃回合优雅排空。
+- **沙箱隔离**：真实 OpenSandbox 测试通过——按需执行 Shell 命令、同回合文件系统复用、Turn 结束后自动销毁。
+- **工程回归**：Go 后端回归 **102 项**通过，前端单元测试 **38 项** + 浏览器 E2E 核心旅程 **14 条**全部通过。
+
+### 3. 真实 Trace 研究 vs 端到端冒烟验证（分层口径）
+- **真实 Trace 失败研究**（[evals/agent-case-set/README.md](evals/agent-case-set/README.md)）：
+  - 扫描本机 `2,216 MiB` 原始会话与 ClickHouse 数据，覆盖 **`3,021` 条真实 Codex / Claude Code Trace（`93,682` 个唯一 Span）**，提取出缺失命令回退、重复 Shell 调用等高频信号。
+  - 针对提取出的 `powershell-missing-rg` 失败模式，在 Harbor 三臂对照研究（Baseline / Memory / Skill，共 18 次有效 Trial）中，**缺失 `rg` 错误由 `4 → 3 → 0`**，同时真实量化出 **Skill 组总 Token 增加 `+15.2%`** 的成本 Trade-off。
+- **全链路自动化飞轮冒烟验证（Smoke E2E）**（[ACCEPTANCE.md](docs/ACCEPTANCE.md)）：
+  - 在真实本地模型 + 真实 Harbor Docker 环境下跑通 `POST /v1/flywheels` 全链路：OTLP 上报 → ClickHouse 读回 → Brain 证据归因（严格 Span 引用与 JSON Schema 校验）→ 冻结数据集 → 候选生成 → Harbor 独立对照（`evals/dsh-exact` 烟测基线 `0 → 1`）→ 人工 Adopt 审批 → 导出产物与基线校验 → 关联新版本 Trace 闭环。
+
+---
+
+## 快速启动
+
+### 1. 启动完整服务栈（Go 控制面 + PG + OTel/Kafka/ClickHouse + Python Harbor Engine + 常驻 Bun Brain Worker）
 
 ```sh
-python3.12 deploy/managed/dev.py setup
-python3.12 deploy/managed/dev.py up
+cd deploy/catena-mvp1
+cp .env.example .env
+# 在 .env 中配置数据库密码、OPENFLYWHEEL_BRAIN_TOKEN (>=32位)、
+# OPENFLYWHEEL_EVALUATION_WORKSPACE 与 OPENFLYWHEEL_DOCKER_GID
+docker compose -f compose.yml -f compose.evaluation.yml up -d --build
 ```
 
-打开 [本地托管会话](http://127.0.0.1:18789/agent-sessions)。先在连接页注册 Agent 和配置模型，再创建托管定义、Session 与 Run。Analysis、Improvement、Managed 的 Codex Turn 共用 Sandbox；历史报告、Artifact 与 Review 仍可查询。
+### 2. 最小自动化飞轮 API 入口
 
-[部署与清理](deploy/managed/README.md) · [实际架构与安全边界](docs/MANAGED_INFRASTRUCTURE.md) · [API](docs/MANAGED_API.md) · [首轮执行验收](docs/refactors/MANAGED_ACCEPTANCE.md) · [一致性与分级并发](docs/refactors/MANAGED_CONSISTENCY.md)
+```http
+POST /v1/flywheels
+Idempotency-Key: <unique-key>
+Content-Type: application/json
 
-## 原工程工作流启动
-
-需要 Docker Engine / Docker Desktop 和 Compose v2.20+。常驻服务为 Go + React、Python Engine、PostgreSQL、ClickHouse、Collector Gateway/Consumer 与 Kafka；不引入 Redis。[Trace 数据面与迁移](docs/TRACE_DATA_PLANE.md)。
-
-```sh
-cp deploy/catena-mvp1/.env.example deploy/catena-mvp1/.env
-# 配置 secret、数据库密码及匹配的 ClickHouse DSN
-./deploy/catena-mvp1/demo.sh up
+{
+  "trace_id": "the-owned-source-trace-id",
+  "objective": "Investigate the observed failure.",
+  "train_case_id": "train",
+  "validation_case_id": "validation",
+  "train_expected": "Expected training behavior.",
+  "validation_expected": "Expected held-out behavior.",
+  "baseline": {
+    "dsh-system-prompt.json": "{\"personaPrefix\":\"Complete the supplied task.\"}"
+  }
+}
 ```
 
-打开 [localhost:5570](http://localhost:5570)，在「连接」注册 Agent、配置自己的 Responses-compatible 模型，并安装 [Tap](tap/README.md) 接入 Trace。
-分析不需要 Harbor Case；优化需要部署者确认并注册 Case、固定文件指纹、显式授予 Engine Docker 访问权限。完整步骤见 [部署指南](deploy/catena-mvp1/README.md)。
+通过 `GET /v1/flywheels/{id}` 追踪 `investigate → evaluate → awaiting_review` 状态；审阅采纳并导出后，可通过 `POST /v1/flywheels/{id}/traces` 将上线后的新 Trace 关联到已采纳版本，形成下一轮观测闭环。
 
-升级前停止旧 Worker，并备份 PostgreSQL、ClickHouse 与 Engine receipt/run 卷；不确定执行不能盲目重放。旧 Memory 数据按 [迁移说明](docs/OPENVIKING_INTEGRATION.md) 保留和导出。
+---
 
-## 仓库
+## v0.1 当前边界与清醒的架构演进（v0.2 Roadmap）
 
-```text
-backend/   Go 控制面、持久队列和嵌入式 Web
-frontend/  React 页面与浏览器检查
-engine/    Codex Runtime、Skills、确定性 Workflow 和 Harbor 接入
-tap/       端侧 Trace 采集与导入
-evals/     冻结 Case、Verifier 和实验结果
-deploy/    部署配置
-scripts/   维护工具
-docs/      当前文档；archive/ 保存旧方案，refactors/ 保存迁移证据
-```
+OpenFlywheel v0.1 的核心目标是**把数据飞轮底层的三块硬核基础设施（Trace 数据面、高可靠执行引擎、防泄漏评测交付门禁）打牢并跑通真实闭环**。我们同样清醒地记录当前 v0.1 的已知边界与演进方向：
 
-[文档索引](docs/README.md) · [当前规格](SPEC.md) · [架构与源码](docs/ARCHITECTURE.md) · [统一 Harness 决策与迁移](docs/refactors/UNIFIED_HARNESS.md) · [Workflow](docs/IMPROVEMENT_WORKFLOW.md) · [开发与维护](CONTRIBUTING.md)
+1. **控制台心智收敛（去 `Agent Studio` 化）**：v0.1 前端包含 `Connections`、`Agent Studio`、`Reports` 三个模块（用以验证分析配置版本快照与服务端工具白名单）。实践复盘表明，强制用户在查 Trace 前配置分析 Agent 心智偏重——v0.2 将把诊断与优化策略收敛为内置模板，交互回归原生的 **`Failed Trace Cluster → Repro Case → Patch Diff → CI Scorecard → Adopt/Rollback`**。
+2. **解耦目标 Harness（抽象 `Harness Adapter`）**：v0.1 观测层支持通用 OTLP，但优化交付层绑定了 DSH（`dsh-system-prompt.json` + `.agents/skills/*/SKILL.md`）。v0.2 将抽象统一 `Harness Adapter` 接口，支持插拔适配 Claude Code、Codex 与自定义业务 Agent。
+3. **打通两级分析与自动复现**：将当前离线的确定性 Trace 聚类扫描（`tap/catena_tap/failure_cli`）接入后端流水线，并在深度取证阶段直接草拟去敏 Harbor 复现用例与 Verifier，降低人工注册用例门槛。
+4. **多轮受控反思优化**：将当前单轮候选生成升级为带预算上限与早停的 2～3 轮 `Propose → Train Probe → Failure Diff Feedback → Refine` 闭环，并在更大规模真实 CLI / Tool-use Held-out 基准集上交付帕累托评分卡。
 
-## 验证状态
+---
 
-- 新托管链路：真实 Coding / 同 Session 复用 / Provider pause-resume / 丢失后 checkpoint 重建 / 回收 / Collector→Kafka→ClickHouse 查询均已实测；强杀 Worker 后保守隔离为 NEEDS_REVIEW，无自动重放。详见[证据与局限](docs/refactors/MANAGED_ACCEPTANCE.md)。
+## 文档导航
 
-- [真实 Trace 调查](docs/refactors/TRACE_INVESTIGATION.md)：7 次工具调用，读取单条 Trace 的 95/145 个 Span，保存 3 个问题，不自动启动优化。
-- [真实候选与 Harbor 对比](docs/refactors/UNIFIED_RUNTIME.md)：工程链路已运行，该候选已由人工拒绝。
-- 调查与候选评测的证据来自不同次实验；尚未验证外部用户独立完成当前版本全流程，也未证明归因持续有效或候选普遍提升。
-- Fixture、协议测试、UI 测试和参考解不属于 Agent 质量证据。一次对照也不能证明普遍提升。
-- 当前目标薄适配为 Codex；组织共享权限、通用 Code Patch 和自动经验检索未交付。Docker socket 仅供可信部署者使用。
+- [架构设计与执行边界](docs/ARCHITECTURE.md)
+- [Trace 数据面设计与迁移](docs/TRACE_DATA_PLANE.md)
+- [产品工作流与 API 规范](SPEC.md)
+- [部署与数据库迁移指南](deploy/catena-mvp1/README.md)
+- [端到端验收记录与证据](docs/ACCEPTANCE.md)
+- [真实 Agent Trace 失败研究](evals/agent-case-set/README.md)
+- [Trace 采集插件 (Tap)](tap/README.md) · [开发指南](CONTRIBUTING.md)
 
-固定执行版本：Codex `0.160.0`、Harbor `0.23.0`。开发工具和验证命令见 [贡献指南](CONTRIBUTING.md)。
-
-Apache-2.0，见 [LICENSE](LICENSE.md)。[Harness²](https://github.com/google-research/harness2) 提供方法启发，[Harbor](https://github.com/harbor-framework/harbor) 提供评测基础；Tap 来源见 [第三方声明](tap/THIRD_PARTY_NOTICES.md)。
+Apache-2.0 License. See [LICENSE](LICENSE.md) and [NOTICE](NOTICE).

@@ -1,7 +1,7 @@
-"""Catena-owned deterministic OTLP/HTTP exporter.
+"""OpenFlywheel-owned deterministic OTLP/HTTP exporter.
 
 This replaces both the old proxy-record exporter and Langfuse's emitter. It
-accepts only Catena Canonical Event Graphs and emits stable span identities so
+accepts only OpenFlywheel Canonical Event Graphs and emits stable span identities so
 retries are idempotent in the Go receiver/ClickHouse storage key.
 """
 
@@ -147,10 +147,10 @@ def trace_to_otlp(graph: Dict[str, Any], trace: Dict[str, Any]) -> Dict[str, Any
 
 
 def endpoint_from_environment(explicit_endpoint: str = "", explicit_url: str = "") -> str:
-    endpoint = explicit_endpoint.strip() or os.environ.get("CATENA_OTLP_ENDPOINT", "").strip()
+    endpoint = explicit_endpoint.strip() or os.environ.get("OPENFLYWHEEL_OTLP_ENDPOINT", "").strip()
     if endpoint:
         return endpoint
-    base_url = explicit_url.strip() or os.environ.get("CATENA_URL", "").strip() or "http://127.0.0.1:5570"
+    base_url = explicit_url.strip() or os.environ.get("OPENFLYWHEEL_URL", "").strip() or "http://127.0.0.1:5570"
     return base_url.rstrip("/") + "/v1/otlp/v1/traces"
 
 

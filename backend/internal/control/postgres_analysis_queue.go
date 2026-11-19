@@ -105,7 +105,12 @@ func (s *PostgresStore) SaveLeasedAnalysisJob(ctx context.Context, l AnalysisLea
 	if err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE spiral_evolution_jobs SET state=$4,current_stage=$5,document=$6,updated_at=clock_timestamp(),
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE spiral_evolution_jobs SET state=$4,current_stage=$5,document=$6,updated_at=clock_timestamp(),
  worker_id=CASE WHEN $4='completed' THEN '' ELSE worker_id END,
  lease_until=CASE WHEN $4='completed' THEN NULL ELSE lease_until END
 WHERE job_id=$1 AND worker_id=$2 AND fencing_token=$3 AND fencing_token>0
@@ -120,7 +125,25 @@ AND source_trace_id=$9 AND source_agent_id=$10 AND idempotency_key=$11 AND reque
 	if err == nil && n == 0 {
 		return ErrLeaseLost
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if j.SessionID != "" && j.State == AnalysisJobCompleted {
+		owner := j.OwnerUserID
+		if owner == "" {
+			owner = "local"
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE workflow_sessions SET checkpoint=pending_checkpoint,
+			pending_checkpoint=NULL,last_job=$3,active_job=''
+			WHERE owner_id=$1 AND session_id=$2 AND active_job=$3 AND pending_checkpoint IS NOT NULL`, owner, j.SessionID, j.ID)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return ErrConflict
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *PostgresStore) ReleaseAnalysisJob(ctx context.Context, l AnalysisLease, detail string, retry bool, delay time.Duration, maxAttempts int) error {
@@ -164,6 +187,13 @@ AND lease_until>clock_timestamp() FOR UPDATE`, l.JobID, l.WorkerID, l.Fence).Sca
 worker_id='',lease_until=NULL,next_attempt_at=$5 WHERE job_id=$1`, l.JobID, j.State, doc, now, next)
 	if err != nil {
 		return err
+	}
+	if j.SessionID != "" && j.State.Terminal() {
+		_, err = tx.ExecContext(ctx, `UPDATE workflow_sessions SET pending_checkpoint=NULL
+			WHERE session_id=$1 AND active_job=$2`, j.SessionID, j.ID)
+		if err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

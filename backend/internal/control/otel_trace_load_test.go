@@ -25,12 +25,12 @@ import (
 // Inputs and outputs are deliberately explicit so skipped tests never count
 // as readiness and a failed request cannot be hidden by the load generator.
 func TestOTelDataPlaneLoad(t *testing.T) {
-	if os.Getenv("CATENA_OTEL_LOAD") != "1" {
-		t.Skip("set CATENA_OTEL_LOAD=1 for the real Collector/Kafka/ClickHouse study")
+	if os.Getenv("OPENFLYWHEEL_OTEL_LOAD") != "1" {
+		t.Skip("set OPENFLYWHEEL_OTEL_LOAD=1 for the real Collector/Kafka/ClickHouse study")
 	}
-	prefix := os.Getenv("CATENA_OTEL_LOAD_RUN")
+	prefix := os.Getenv("OPENFLYWHEEL_OTEL_LOAD_RUN")
 	if prefix == "" {
-		t.Fatal("CATENA_OTEL_LOAD_RUN must identify a fresh dataset")
+		t.Fatal("OPENFLYWHEEL_OTEL_LOAD_RUN must identify a fresh dataset")
 	}
 	integer := func(name string, fallback int) int {
 		v := os.Getenv(name)
@@ -43,18 +43,18 @@ func TestOTelDataPlaneLoad(t *testing.T) {
 		}
 		return n
 	}
-	seconds := integer("CATENA_OTEL_LOAD_SECONDS", 60)
-	qps := integer("CATENA_OTEL_LOAD_RPS", 10)
-	batchSize := integer("CATENA_OTEL_LOAD_BATCH", 100)
-	tenants := integer("CATENA_OTEL_LOAD_TENANTS", 20)
+	seconds := integer("OPENFLYWHEEL_OTEL_LOAD_SECONDS", 60)
+	qps := integer("OPENFLYWHEEL_OTEL_LOAD_RPS", 10)
+	batchSize := integer("OPENFLYWHEEL_OTEL_LOAD_BATCH", 100)
+	tenants := integer("OPENFLYWHEEL_OTEL_LOAD_TENANTS", 20)
 	retries := 0
-	if os.Getenv("CATENA_OTEL_LOAD_RETRIES") != "" {
-		retries = integer("CATENA_OTEL_LOAD_RETRIES", 0)
+	if os.Getenv("OPENFLYWHEEL_OTEL_LOAD_RETRIES") != "" {
+		retries = integer("OPENFLYWHEEL_OTEL_LOAD_RETRIES", 0)
 	}
 	requests := seconds * qps
 	expected := requests * batchSize
 	ctx := context.Background()
-	if os.Getenv("CATENA_OTEL_LOAD_MODE") == "verify" {
+	if os.Getenv("OPENFLYWHEEL_OTEL_LOAD_MODE") == "verify" {
 		reader := otelIntegrationStore(t)
 		start := time.Now()
 		otelLoadWait(t, reader, prefix, uint64(expected))
@@ -62,13 +62,13 @@ func TestOTelDataPlaneLoad(t *testing.T) {
 		otelLoadResult(t, map[string]any{"run": prefix, "mode": "verify", "expected_unique_spans": expected, "recovery_wait_seconds": time.Since(start).Seconds()})
 		return
 	}
-	endpoints := strings.Split(os.Getenv("CATENA_OTEL_TEST_GATEWAYS"), ",")
+	endpoints := strings.Split(os.Getenv("OPENFLYWHEEL_OTEL_TEST_GATEWAYS"), ",")
 	if endpoints[0] == "" {
-		t.Fatal("CATENA_OTEL_TEST_GATEWAYS is required")
+		t.Fatal("OPENFLYWHEEL_OTEL_TEST_GATEWAYS is required")
 	}
 	var memory Store = NewMemoryStore()
 	authBackend := "memory-fixture"
-	if os.Getenv("BARENA_TEST_DATABASE_URL") != "" {
+	if os.Getenv("OPENFLYWHEEL_TEST_DATABASE_URL") != "" {
 		memory, _ = isolatedQueuePostgres(t)
 		authBackend = "postgresql"
 	}
@@ -191,7 +191,7 @@ func TestOTelDataPlaneLoad(t *testing.T) {
 		otelLoadResult(t, result)
 		t.Fatalf("accepted %d/%d requests", statuses[200], requests)
 	}
-	if os.Getenv("CATENA_OTEL_LOAD_MODE") != "enqueue" {
+	if os.Getenv("OPENFLYWHEEL_OTEL_LOAD_MODE") != "enqueue" {
 		reader := otelIntegrationStore(t)
 		otelLoadWait(t, reader, prefix, uint64(expected))
 		otelVerifyIdentities(t, reader, prefix, requests, batchSize, tenants)
@@ -315,7 +315,7 @@ func otelLoadResult(t *testing.T, v map[string]any) {
 		t.Fatal(e)
 	}
 	t.Log(string(b))
-	if p := os.Getenv("CATENA_OTEL_LOAD_RESULTS"); p != "" {
+	if p := os.Getenv("OPENFLYWHEEL_OTEL_LOAD_RESULTS"); p != "" {
 		f, e := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 		if e != nil {
 			t.Fatal(e)

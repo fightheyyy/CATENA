@@ -2,7 +2,7 @@
 """Opt-in local Trace data-plane acceptance. Uses only official containers.
 
 Runs real Go ingress/auth, Collector, Kafka and ClickHouse. PostgreSQL auth is
-enabled when BARENA_TEST_DATABASE_URL is supplied. No RSI/model calls.
+enabled when OPENFLYWHEEL_TEST_DATABASE_URL is supplied. No RSI/model calls.
 """
 import argparse
 import json
@@ -24,16 +24,16 @@ def main():
     args = parser.parse_args()
     if not args.project.startswith('catena-trace-'):
         parser.error('use a dedicated catena-trace-* Compose project')
-    if not os.environ.get('BARENA_TEST_DATABASE_URL'):
-        parser.error('BARENA_TEST_DATABASE_URL is required for real PostgreSQL authentication')
+    if not os.environ.get('OPENFLYWHEEL_TEST_DATABASE_URL'):
+        parser.error('OPENFLYWHEEL_TEST_DATABASE_URL is required for real PostgreSQL authentication')
     out = (ROOT / args.output).resolve()
     out.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
-    env.update(CATENA_OTEL_LOAD='1', CATENA_OTEL_LOAD_SECONDS=str(args.seconds),
-               CATENA_OTEL_LOAD_RPS='10', CATENA_OTEL_LOAD_BATCH='100', CATENA_OTEL_LOAD_TENANTS='20',
-               CATENA_OTEL_LOAD_RESULTS=str(out / 'results.jsonl'),
-               CATENA_OTEL_TEST_DSN=f"http://default:catena@127.0.0.1:{env.get('CATENA_CLICKHOUSE_PORT', '8123')}/catena?dial_timeout=5s")
-    if env.get('CATENA_CLICKHOUSE_PASSWORD', 'catena') != 'catena':
+    env.update(OPENFLYWHEEL_OTEL_LOAD='1', OPENFLYWHEEL_OTEL_LOAD_SECONDS=str(args.seconds),
+               OPENFLYWHEEL_OTEL_LOAD_RPS='10', OPENFLYWHEEL_OTEL_LOAD_BATCH='100', OPENFLYWHEEL_OTEL_LOAD_TENANTS='20',
+               OPENFLYWHEEL_OTEL_LOAD_RESULTS=str(out / 'results.jsonl'),
+               OPENFLYWHEEL_OTEL_TEST_DSN=f"http://default:catena@127.0.0.1:{env.get('OPENFLYWHEEL_CLICKHOUSE_PORT', '8123')}/catena?dial_timeout=5s")
+    if env.get('OPENFLYWHEEL_CLICKHOUSE_PASSWORD', 'catena') != 'catena':
         parser.error('this local benchmark requires its public fixture password catena; do not use production data')
     compose = ['docker', 'compose', '-p', args.project, '-f', str(ROOT / 'deploy/catena-mvp1/compose.yml'),
                '-f', str(ROOT / 'deploy/catena-mvp1/compose.telemetry-test.yml')]
@@ -69,7 +69,7 @@ def main():
         addresses = []
         for cid in ids('otel-gateway'):
             addresses.append('http://' + command(['docker', 'port', cid, '4318/tcp']).strip())
-        env['CATENA_OTEL_TEST_GATEWAYS'] = ','.join(addresses)
+        env['OPENFLYWHEEL_OTEL_TEST_GATEWAYS'] = ','.join(addresses)
         assert len(addresses) == gateways
 
     def scale(gateways, consumers):
@@ -79,14 +79,14 @@ def main():
 
     def load(label, seconds=None, mode='', rps=10, batch=100, tenants=20, retries=0):
         current = env.copy()
-        current.update(CATENA_OTEL_LOAD_RUN=f'{run_id}-{label}', CATENA_OTEL_LOAD_MODE=mode)
-        current.update(CATENA_OTEL_LOAD_RPS=str(rps), CATENA_OTEL_LOAD_BATCH=str(batch), CATENA_OTEL_LOAD_TENANTS=str(tenants))
+        current.update(OPENFLYWHEEL_OTEL_LOAD_RUN=f'{run_id}-{label}', OPENFLYWHEEL_OTEL_LOAD_MODE=mode)
+        current.update(OPENFLYWHEEL_OTEL_LOAD_RPS=str(rps), OPENFLYWHEEL_OTEL_LOAD_BATCH=str(batch), OPENFLYWHEEL_OTEL_LOAD_TENANTS=str(tenants))
         if retries:
-            current['CATENA_OTEL_LOAD_RETRIES'] = str(retries)
+            current['OPENFLYWHEEL_OTEL_LOAD_RETRIES'] = str(retries)
         else:
-            current.pop('CATENA_OTEL_LOAD_RETRIES', None)
+            current.pop('OPENFLYWHEEL_OTEL_LOAD_RETRIES', None)
         if seconds is not None:
-            current['CATENA_OTEL_LOAD_SECONDS'] = str(seconds)
+            current['OPENFLYWHEEL_OTEL_LOAD_SECONDS'] = str(seconds)
         print(f"{time.strftime('%H:%M:%S')} {label}: {mode or 'load+verify'}", flush=True)
         start = time.time()
         p = subprocess.run(['go', 'test', '-mod=readonly', '-count=1', '-v', '-timeout=3m',

@@ -1,7 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-# Production/offline build path. The web bundle must be generated and placed
-# in frontend/dist before building this image.
+# Build using a web bundle already generated in frontend/dist.
 FROM golang:1.25-alpine AS build
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
@@ -11,15 +10,12 @@ RUN rm -rf internal/control/web
 COPY frontend/dist ./internal/control/web
 RUN --mount=type=cache,target=/root/.cache/go-build \
   --mount=type=cache,target=/go/pkg/mod \
-  CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/catena-server ./cmd/catena-server
+  CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/openflywheel-server ./cmd/openflywheel-server
 
-FROM alpine:3.22
+FROM node:24-alpine
 RUN apk add --no-cache ca-certificates
-COPY --from=build /out/catena-server /usr/local/bin/catena-server
-RUN addgroup -S -g 1000 catena \
-  && adduser -S -D -H -u 1000 -G catena catena \
-  && mkdir -p /var/lib/catena \
-  && chown -R catena:catena /var/lib/catena
-USER catena
+COPY --from=build /out/openflywheel-server /usr/local/bin/openflywheel-server
+RUN mkdir -p /var/lib/catena && chown node:node /var/lib/catena
+USER node
 EXPOSE 8787
-ENTRYPOINT ["/usr/local/bin/catena-server"]
+ENTRYPOINT ["/usr/local/bin/openflywheel-server"]

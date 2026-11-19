@@ -1,9 +1,9 @@
-# Catena Runtime Capture
+# CATENA Runtime Capture
 
-Catena reads the authoritative local evidence written by Codex CLI and Claude
+CATENA reads the authoritative local evidence written by Codex CLI and Claude
 Code, assembles it with parsers derived from Langfuse's MIT-licensed open-source
 plugins, converts it to `catena.coding_agent.event_graph.v1`, and sends
-deterministic OTLP spans to Catena. It does not proxy model traffic and does not
+deterministic OTLP spans to CATENA. It does not proxy model traffic and does not
 connect to Langfuse.
 
 Supported and acceptance-tested runtimes:
@@ -25,17 +25,17 @@ argument, or tool-result text. `scan` records every eligible Turn and every
 skipped source; `sample` creates a fixed-seed human labeling sheet; `score`
 calculates rates only after labels are filled. See the
 [study protocol](../docs/archive/FAILURE_STUDY.md). This is an offline research path,
-not an automatic failure verdict in the Catena UI.
+not an automatic failure verdict in the CATENA UI.
 
 ## Configuration
 
 ```bash
-export CATENA_URL="https://your-catena.example"
-export CATENA_API_KEY="catena_agent_..."
+export OPENFLYWHEEL_URL="https://your-catena.example"
+export OPENFLYWHEEL_API_KEY="catena_agent_..."
 ```
 
-`CATENA_OTLP_ENDPOINT` can override the complete trace endpoint and
-`CATENA_TRACE_DEBUG=true` enables fail-open diagnostics. No Langfuse API key or
+`OPENFLYWHEEL_OTLP_ENDPOINT` can override the complete trace endpoint and
+`OPENFLYWHEEL_TRACE_DEBUG=true` enables fail-open diagnostics. No Langfuse API key or
 environment variable is used.
 
 For the Codex plugin, environment variables take precedence. When Codex is
@@ -73,7 +73,7 @@ codex plugin add tracing@catena-runtime
 ```
 
 Both hook paths are fail-open. Parser offsets and upload ledgers advance only
-after Catena accepts every candidate trace. Span IDs are stable across retries,
+after CATENA accepts every candidate trace. Span IDs are stable across retries,
 so a crash after upload but before the local state rename is also idempotent.
 Codex CLI writes `task_complete` immediately after the synchronous Stop hook;
 the plugin therefore runs one bounded detached settle pass through the same
@@ -89,7 +89,7 @@ unchanged and the next Stop or an explicit historical import recovers the same
 stable spans.
 
 Runtime identity is authoritative. Codex CLI `0.147.0` supplies native
-`session_id` and `turn_id` but no W3C Trace ID, so Catena deterministically
+`session_id` and `turn_id` but no W3C Trace ID, so CATENA deterministically
 encodes that exact pair as the transport Trace ID. Claude does the same with
 its native `sessionId` and user-row UUID. Neither path creates a Capture Session
 or fingerprints Prompt text.
@@ -99,12 +99,12 @@ or fingerprints Prompt text.
 Historical import invokes the same parser used by the live hook:
 
 ```bash
-catena trace import claude /path/to/transcript.jsonl
-catena trace import claude /path/to/transcript.jsonl --otlp
-catena trace import claude /path/to/transcript.jsonl --upload
+openflywheel trace import claude /path/to/transcript.jsonl
+openflywheel trace import claude /path/to/transcript.jsonl --otlp
+openflywheel trace import claude /path/to/transcript.jsonl --upload
 
-catena trace import codex /path/to/rollout.jsonl
-catena trace import codex /path/to/rollout.jsonl --otlp --upload
+openflywheel trace import codex /path/to/rollout.jsonl
+openflywheel trace import codex /path/to/rollout.jsonl --otlp --upload
 ```
 
 Canonical output includes source accounting for every input JSONL row. A

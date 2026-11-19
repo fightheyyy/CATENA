@@ -58,7 +58,7 @@ func (s *PostgresStore) migrate(ctx context.Context) error {
 	if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS catena_schema_migrations(version INTEGER PRIMARY KEY,applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
 		return err
 	}
-	for _, version := range []int{2, 3, 4, 5, 6, 7} {
+	for _, version := range []int{2, 3, 10, 11, 12, 13, 14, 15, 16, 17} {
 		var applied bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM catena_schema_migrations WHERE version=$1)`, version).Scan(&applied); err != nil {
 			return err
@@ -66,7 +66,7 @@ func (s *PostgresStore) migrate(ctx context.Context) error {
 		if applied {
 			continue
 		}
-		name := map[int]string{2: "002_v2.sql", 3: "003_rebirth.sql", 4: "004_managed.sql", 5: "005_managed_consistency.sql", 6: "006_harness.sql", 7: "007_managed_profile.sql"}[version]
+		name := map[int]string{2: "002_v2.sql", 3: "003_rebirth.sql", 10: "010_retire_hosting.sql", 11: "011_workflow_sessions.sql", 12: "012_brain_turns.sql", 13: "013_flywheels.sql", 14: "014_brain_tool_safety.sql", 15: "015_workflow_events.sql", 16: "016_brain_capabilities.sql", 17: "017_agent_definitions.sql"}[version]
 		sql, readErr := migrationFiles.ReadFile("migrations/" + name)
 		if readErr != nil {
 			return fmt.Errorf("migration %d: %w", version, readErr)
@@ -241,7 +241,8 @@ DELETE FROM spiral_evolution_jobs
 WHERE job_id=$1
   AND COALESCE(owner_user_id,'')=$2
   AND state IN ('completed','failed','cancelled')
-  AND jsonb_array_length(COALESCE(document->'reviews','[]'::jsonb))=0`, id, ownerUserID)
+  AND jsonb_array_length(COALESCE(document->'reviews','[]'::jsonb))=0
+  AND NOT EXISTS(SELECT 1 FROM workflow_sessions WHERE last_job=$1)`, id, ownerUserID)
 	if err != nil {
 		return mapStoreError(err)
 	}
@@ -253,7 +254,7 @@ WHERE job_id=$1
 	if lookupErr != nil || job.OwnerUserID != ownerUserID {
 		return ErrNotFound
 	}
-	if !job.State.Terminal() || len(job.Reviews) > 0 {
+	if !job.State.Terminal() || len(job.Reviews) > 0 || job.SessionID != "" {
 		return ErrConflict
 	}
 	return ErrNotFound

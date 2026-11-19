@@ -1,7 +1,7 @@
-"""Claude Code transcript -> Catena Canonical Event Graph.
+"""Claude Code transcript -> OpenFlywheel Canonical Event Graph.
 
 Turn assembly and subagent discovery come from the pinned Langfuse parser in
-``claude_parser``. This module is Catena-owned: it maps the assembled runtime
+``claude_parser``. This module is OpenFlywheel-owned: it maps the assembled runtime
 objects into the cross-runtime event contract and performs source accounting.
 """
 
@@ -600,7 +600,7 @@ def _session_id(turns: Sequence[Turn], expected: Optional[str], transcript_path:
     if values:
         return values[0]
     # Claude stores the native session UUID as the transcript filename. This
-    # is a runtime identifier, not a Catena capture-session surrogate.
+    # is a runtime identifier, not a OpenFlywheel capture-session surrogate.
     if transcript_path.stem:
         return transcript_path.stem
     raise ValueError("Claude transcript has no runtime session id")

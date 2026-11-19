@@ -8,9 +8,9 @@ import (
 )
 
 func TestPostgresConversationPersistenceIsOwnerScopedOrderedIdempotentAndAtomic(t *testing.T) {
-	databaseURL := os.Getenv("BARENA_TEST_DATABASE_URL")
+	databaseURL := os.Getenv("OPENFLYWHEEL_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("BARENA_TEST_DATABASE_URL is not configured")
+		t.Skip("OPENFLYWHEEL_TEST_DATABASE_URL is not configured")
 	}
 
 	ctx := t.Context()

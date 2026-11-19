@@ -1,4 +1,4 @@
-# Catena Tap Specification
+# OpenFlywheel Tap Specification
 
 Status: implemented Runtime parser contract
 Updated: 2026-09-15
@@ -6,7 +6,7 @@ Updated: 2026-09-15
 ## Problem
 
 Coding Agent runtimes persist authoritative local execution records, but their
-rollout/transcript schemas differ. Catena turns those records into one
+rollout/transcript schemas differ. OpenFlywheel turns those records into one
 versioned Canonical Event Graph and then into deterministic OTLP without
 proxying model traffic or guessing turn boundaries from Prompt text.
 
@@ -36,9 +36,9 @@ flowchart LR
     CodexHistory["Codex rollout import<br/>native lifecycle · migrated history · first header identity"] --> CodexParser
     ClaudeLive["Claude Stop · SessionEnd hooks"] --> ClaudeParser["Langfuse-derived<br/>transcript parser + state"]
     ClaudeHistory["Claude transcript import"] --> ClaudeParser
-    CodexParser --> Graph["Catena Canonical Event Graph v1"]
+    CodexParser --> Graph["OpenFlywheel Canonical Event Graph v1"]
     ClaudeParser --> Graph
-    Graph --> Exporter["Catena deterministic OTLP exporter"]
+    Graph --> Exporter["OpenFlywheel deterministic OTLP exporter"]
     Credential["Environment or private Codex PLUGIN_DATA<br/>Agent key"] --> Exporter
     Exporter --> Receiver["Go OTLP receiver"]
     Receiver --> ClickHouse[("catena.catena_spans")]
@@ -59,7 +59,7 @@ flowchart LR
     Claude["Claude transcript<br/>Stop · SessionEnd · historical import"] --> ClaudeParser["Pinned Langfuse-derived<br/>Claude parser"]
     CodexParser --> Graph["Canonical Event Graph v1"]
     ClaudeParser --> Graph
-    Graph --> Exporter["Catena OTLP exporter<br/>stable IDs · exact state"]
+    Graph --> Exporter["OpenFlywheel OTLP exporter<br/>stable IDs · exact state"]
     Credential["Agent-bound key<br/>environment first · private plugin data fallback"] --> Exporter
     Exporter --> Go["Go Receiver"]
     Go --> CH[("ClickHouse")]
@@ -109,7 +109,7 @@ partial/retry handling and counts verified against local ClickHouse.
   Canonical Span or an explicit ignored-record disposition.
 - Span and Trace IDs are stable functions of Runtime-provided identities, so a
   retrying hook replaces the same logical spans in ClickHouse.
-- The Catena emitter identifies accepted parser output with the exact resource
+- The OpenFlywheel emitter identifies accepted parser output with the exact resource
   pairs `catena-runtime-codex` + `agent.runtime=codex` and
   `catena-runtime-claude-code` + `agent.runtime=claude-code`; the receiver does
   not infer support from product-name substrings.
@@ -120,9 +120,9 @@ partial/retry handling and counts verified against local ClickHouse.
   the same rollout parser.
 - Claude Code: the committed Stop/SessionEnd hooks and
   `catena trace import claude` call the same transcript parser.
-- `CATENA_URL` defaults to `http://127.0.0.1:5570`;
-  `CATENA_OTLP_ENDPOINT` may override the full endpoint;
-  `CATENA_API_KEY` is the Agent-bound credential; `CATENA_TRACE_DEBUG` enables
+- `OPENFLYWHEEL_URL` defaults to `http://127.0.0.1:5570`;
+  `OPENFLYWHEEL_OTLP_ENDPOINT` may override the full endpoint;
+  `OPENFLYWHEEL_API_KEY` is the Agent-bound credential; `OPENFLYWHEEL_TRACE_DEBUG` enables
   diagnostics. Codex resolves the key from the environment first and otherwise
   from `credentials.json` under its Runtime-provided `PLUGIN_DATA`; that file
   must be owner-only (`0600`). No Langfuse configuration is read.
@@ -151,6 +151,6 @@ being reported as success.
   from `langfuse/claude-observability-plugin` at commit
   `5b3d4323c49f3839545fad36883ed02420ebc0ba`.
 - Both upstreams are MIT-licensed. Their license texts, exact source URLs,
-  commits and Catena modification notes ship beside the derived sources.
+  commits and OpenFlywheel modification notes ship beside the derived sources.
 - Langfuse emitters, SDK dependencies, configuration and API authentication are
   not reused. `claude-tap`, its proxy, viewer and TraceStore hook are removed.

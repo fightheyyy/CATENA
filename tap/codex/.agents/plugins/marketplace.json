@@ -1,7 +1,7 @@
 {
   "name": "catena-runtime",
   "interface": {
-    "displayName": "Catena"
+    "displayName": "OpenFlywheel"
   },
   "plugins": [
     {

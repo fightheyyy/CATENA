@@ -6,7 +6,8 @@ from test_server import call
 from catena_engine.server import create_server
 
 
-def test_receipts_deduplicate_cancel_and_isolate_owners(tmp_path):
+def test_receipts_deduplicate_cancel_and_isolate_owners(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENFLYWHEEL_ENGINE_CONCURRENCY", "1")
     started, ended = threading.Event(), threading.Event()
     calls = []
 

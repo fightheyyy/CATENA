@@ -4,7 +4,7 @@
 
 ## 这是什么
 
-这是从 Catena 中 Codex 与 Claude Code Trace 生成的 **跨来源 Case 集**。按你的要求，合并所有账户数据，不按账户拆分。目录包含 Case 候选、私有 Trace 审核表和可执行 fixture。错误状态和工具调用信号仍需人工核对，不能直接当成任务失败。
+这是从 OpenFlywheel 中 Codex 与 Claude Code Trace 生成的 **跨来源 Case 集**。按你的要求，合并所有账户数据，不按账户拆分。目录包含 Case 候选、私有 Trace 审核表和可执行 fixture。错误状态和工具调用信号仍需人工核对，不能直接当成任务失败。
 
 原始对话、代码、工具参数、工具输出和可识别的 Trace ID 保留在本机 `.local/failure-study/`，不进入这个目录。确认的问题需先改写为匿名 fixture，再添加任务与独立 verifier。
 

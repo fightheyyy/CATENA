@@ -1,4 +1,4 @@
-"""Submit one real experiment through CATENA's API; no Agent/Verifier execution here."""
+"""Submit one real experiment through OpenFlywheel's API; no Agent/Verifier execution here."""
 
 import argparse
 import json
@@ -18,7 +18,7 @@ def main():
     parser.add_argument("--output", required=True, type=Path, help="New private output directory")
     args = parser.parse_args()
     headers = {"Content-Type": "application/json"}
-    if token := os.environ.get("CATENA_API_TOKEN"):
+    if token := os.environ.get("OPENFLYWHEEL_API_TOKEN"):
         headers["Authorization"] = "Bearer " + token
 
     def request(path, payload=None, extra=None):

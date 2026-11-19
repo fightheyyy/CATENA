@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { canonicalString, type CanonicalEventGraph, type CanonicalNode, type CanonicalTrace } from "./canonical.js";
 
-export const CATENA_RUNTIME_VERSION = "0.2.0";
+export const OPENFLYWHEEL_RUNTIME_VERSION = "0.2.0";
 const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 
 type AnyValue =
@@ -125,12 +125,12 @@ export function traceToOTLP(graph: CanonicalEventGraph, trace: CanonicalTrace): 
             "agent.session.id": graph.session_id,
             "telemetry.sdk.name": "catena-runtime",
             "telemetry.sdk.language": graph.runtime === "codex" ? "typescript" : "python",
-            "telemetry.sdk.version": CATENA_RUNTIME_VERSION,
+            "telemetry.sdk.version": OPENFLYWHEEL_RUNTIME_VERSION,
           }),
         },
         scopeSpans: [
           {
-            scope: { name: "catena.runtime", version: CATENA_RUNTIME_VERSION },
+            scope: { name: "catena.runtime", version: OPENFLYWHEEL_RUNTIME_VERSION },
             spans,
           },
         ],
@@ -186,7 +186,7 @@ function fitOversizedSpan(span: OTLPSpan, overhead: number): OTLPSpan {
       const current = copied[index].value;
       if (!("stringValue" in current) || Buffer.byteLength(current.stringValue, "utf-8") <= cap) continue;
       const preview = Buffer.from(attribute.value.stringValue).subarray(0, cap).toString("utf-8");
-      copied[index].value = { stringValue: `${preview}\n[Catena truncated this attribute for OTLP; original bytes: ${bytes}]` };
+      copied[index].value = { stringValue: `${preview}\n[OpenFlywheel truncated this attribute for OTLP; original bytes: ${bytes}]` };
       if (!metadata.has(attribute.key)) {
         metadata.set(attribute.key, [
           { key: `catena.truncated.${attribute.key}.original_bytes`, value: { intValue: String(bytes) } },
@@ -201,9 +201,9 @@ function fitOversizedSpan(span: OTLPSpan, overhead: number): OTLPSpan {
 }
 
 export function endpointFromEnvironment(environment = process.env): string {
-  const explicit = environment.CATENA_OTLP_ENDPOINT?.trim();
+  const explicit = environment.OPENFLYWHEEL_OTLP_ENDPOINT?.trim();
   if (explicit) return explicit;
-  const base = environment.CATENA_URL?.trim() || "http://127.0.0.1:5570";
+  const base = environment.OPENFLYWHEEL_URL?.trim() || "http://127.0.0.1:5570";
   return `${base.replace(/\/$/, "")}/v1/otlp/v1/traces`;
 }
 
@@ -224,7 +224,7 @@ export async function sendOTLP(payload: OTLPTracePayload, options: ExportOptions
         headers: {
           Authorization: `Bearer ${options.apiKey}`,
           "Content-Type": "application/json",
-          "User-Agent": `catena-runtime/${CATENA_RUNTIME_VERSION}`,
+          "User-Agent": `catena-runtime/${OPENFLYWHEEL_RUNTIME_VERSION}`,
         },
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(options.timeoutMs ?? 4_000),

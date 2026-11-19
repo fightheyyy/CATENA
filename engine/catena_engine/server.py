@@ -18,8 +18,11 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 
 def create_server(address, token="", improvement_handler=None, receipt_root=None):
     host, _, port = address.rpartition(":")
-    slots = threading.BoundedSemaphore(1)
-    executions = Executions(receipt_root or os.environ.get("CATENA_ENGINE_EXECUTIONS_ROOT", ".local/executions"))
+    concurrency = int(os.environ.get("OPENFLYWHEEL_ENGINE_CONCURRENCY", "4"))
+    if not 1 <= concurrency <= 32:
+        raise ValueError("Engine concurrency must be between 1 and 32")
+    slots = threading.BoundedSemaphore(concurrency)
+    executions = Executions(receipt_root or os.environ.get("OPENFLYWHEEL_ENGINE_EXECUTIONS_ROOT", ".local/executions"))
 
     class Handler(BaseHTTPRequestHandler):
         def _json(self, status, body):
@@ -39,7 +42,7 @@ def create_server(address, token="", improvement_handler=None, receipt_root=None
             return True
 
         def _owner(self):
-            owner = self.headers.get("X-Catena-Owner", "")
+            owner = self.headers.get("X-OpenFlywheel-Owner", "")
             if not owner or len(owner) > 128:
                 raise OptimizationError("authenticated owner context is required")
             return owner
@@ -57,9 +60,20 @@ def create_server(address, token="", improvement_handler=None, receipt_root=None
                         {"schema": "catena.engine_manifest.v2", "status": "ready", "pipelines": ["analyze", "improve"]},
                     )
                 elif self.path == "/v2/cases":
-                    path = os.environ.get("CATENA_CASES_MANIFEST")
+                    path = os.environ.get("OPENFLYWHEEL_CASES_MANIFEST")
                     cases = json.loads(Path(path).read_text(encoding="utf-8")) if path else {}
                     self._json(200, {"cases": [{"id": key} for key in cases]})
+                elif self.path.startswith("/v2/cases/"):
+                    from .evaluation.harbor import HarborCase
+
+                    case_id = safe_id(self.path.rsplit("/", 1)[1])
+                    manifest = os.environ.get("OPENFLYWHEEL_CASES_MANIFEST")
+                    value = json.loads(Path(manifest).read_text()).get(case_id) if manifest else None
+                    if not value or not str(value.get("confirmed_by", "")).strip():
+                        self._json(404, {"error": "Case is not registered and confirmed"})
+                        return
+                    task = HarborCase.load(value["path"], value["sha256"], value.get("artifacts", []))
+                    self._json(200, {"instruction": (task.path / "instruction.md").read_text(), "sha256": task.sha256})
                 elif self.path.startswith("/v2/executions/"):
                     status, result = executions.lookup(self._owner(), self.path.rsplit("/", 1)[1])
                     self._json(status, result)
@@ -149,7 +163,7 @@ def create_server(address, token="", improvement_handler=None, receipt_root=None
 
 def main():
     server = create_server(
-        os.environ.get("CATENA_ENGINE_ADDR", "0.0.0.0:8790"), os.environ.get("CATENA_ENGINE_TOKEN", "")
+        os.environ.get("OPENFLYWHEEL_ENGINE_ADDR", "0.0.0.0:8790"), os.environ.get("OPENFLYWHEEL_ENGINE_TOKEN", "")
     )
     try:
         server.serve_forever()

@@ -33,8 +33,8 @@ def main():
     out = (ROOT / a.output / run_id).resolve()
     out.mkdir(parents=True, exist_ok=False)
     env = os.environ.copy()
-    if not env.get('BARENA_TEST_DATABASE_URL'):
-        p.error('BARENA_TEST_DATABASE_URL must point to an isolated test database')
+    if not env.get('OPENFLYWHEEL_TEST_DATABASE_URL'):
+        p.error('OPENFLYWHEEL_TEST_DATABASE_URL must point to an isolated test database')
     env['GOMAXPROCS'] = '4'
     compose = ['docker', 'compose', '-p', 'catena-trace-study', '-f', str(ROOT/'deploy/catena-mvp1/compose.yml'),
                '-f', str(ROOT/'deploy/catena-mvp1/compose.telemetry-test.yml')]
@@ -106,7 +106,7 @@ def main():
 
     def trial(label,mode,duration,fault=False):
         db,gateway=prepare(label,mode)
-        child_env=env.copy();child_env.update(CATENA_TRACE_AB='1',CATENA_AB_DSN=f'http://default:catena@127.0.0.1:8123/{db}?dial_timeout=5s',CATENA_AB_MODE=mode,CATENA_AB_RUN=run_id+'-'+label,CATENA_AB_GATEWAY=gateway,CATENA_AB_SECONDS=str(duration),CATENA_AB_WARMUP='10',CATENA_AB_RESULT=str(out/(label+'.json')),CATENA_AB_MARKER=str(out/(label+'.started')))
+        child_env=env.copy();child_env.update(OPENFLYWHEEL_TRACE_AB='1',OPENFLYWHEEL_AB_DSN=f'http://default:catena@127.0.0.1:8123/{db}?dial_timeout=5s',OPENFLYWHEEL_AB_MODE=mode,OPENFLYWHEEL_AB_RUN=run_id+'-'+label,OPENFLYWHEEL_AB_GATEWAY=gateway,OPENFLYWHEEL_AB_SECONDS=str(duration),OPENFLYWHEEL_AB_WARMUP='10',OPENFLYWHEEL_AB_RESULT=str(out/(label+'.json')),OPENFLYWHEEL_AB_MARKER=str(out/(label+'.started')))
         print(time.strftime('%H:%M:%S'),label,mode,flush=True)
         with (out/(label+'.log')).open('w') as log:
             process=subprocess.Popen([str(out/('old.test' if mode=='writer' else 'new.test')),'-test.v','-test.count=1','-test.timeout=5m','-test.run=^TestTraceWriterCollectorAB$'],cwd=(old/'backend' if mode=='writer' else ROOT/'backend'),env=child_env,stdout=log,stderr=subprocess.STDOUT)
