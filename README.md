@@ -6,6 +6,11 @@ Turn real agent failures into reviewed regression cases, compare harness changes
 
 **Observe → Analyze → Curate → Optimize → Evaluate → Review → Deliver → Observe**
 
+- **Connections** connects the existing target Agent whose execution records you want to investigate, plus the model service used by CATENA's analysis Agents.
+- **Agent Studio** creates the analysis Agent that performs investigations and proposes improvements. Choose a connected target Agent when starting an investigation.
+- **Reports** identifies the analysis Agent and target Agent alongside findings, proposed changes and evaluation results.
+
+
 1. Register an Agent and send OTLP traces using its connection key.
 2. Investigate failures with the DSH Brain. Each finding links to inspected Trace/Span evidence and records uncertainty.
 3. Pair the source trace with an operator-registered Harbor reproduction. Confirm expected behavior and freeze it alongside a distinct validation case.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import type { AgentSummary, AnalysisJob, HumanReview } from "./types";
+import type { AgentSummary, AnalysisJob, HumanReview, TraceSummary } from "./types";
 
 const jobKind = (job: AnalysisJob, zh: boolean) => job.pipeline === "analyze" ? (zh ? "Trace 分析" : "Trace analysis") : (zh ? "候选改进" : "Improvement");
 const jobState = (state: string, zh: boolean) => zh ? ({completed:"已完成",failed:"失败",cancelled:"已取消",queued:"排队中",running:"运行中"}[state] ?? state) : state;
@@ -12,7 +12,7 @@ function jobTitle(job: AnalysisJob, zh: boolean) {
  return report?.problems?.[0]?.title || provenance?.compare?.[0]?.case_id || job.objective || job.source_agent_id || jobKind(job,zh);
 }
 
-export function AnalysisWorkspace({ locale, jobs, initialJobID, onAnalyze, onJobSelected, onJobDeleted, onJobsUpdated, refreshVersion, section }: {
+export function AnalysisWorkspace({ locale, jobs, agents, initialJobID, onAnalyze, onJobSelected, onJobDeleted, onJobsUpdated, refreshVersion, section }: {
  locale: "zh" | "en"; jobs: AnalysisJob[]; agents: AgentSummary[]; initialJobID?: string; section: "issues" | "experiments" | "versions";
  onAnalyze: () => void; onJobSelected: (id: string) => void; onJobDeleted: (id: string) => void;
  onJobsUpdated: (jobs: AnalysisJob[]) => void; refreshVersion: string;
@@ -24,6 +24,9 @@ export function AnalysisWorkspace({ locale, jobs, initialJobID, onAnalyze, onJob
  const continuation = useRef({ signature: "", key: "" });
  const visible = jobs.filter(job => section === "issues" ? job.pipeline === "analyze" : job.pipeline !== "analyze" && (section !== "versions" || job.artifacts?.length));
  const selected = initialJobID ? jobs.find(j => j.job_id === initialJobID) : visible[0];
+ const sourceSummary = selected?.evidence_pack?.trace_summary as Partial<TraceSummary> | undefined;
+ const targetID = selected?.source_agent_id || sourceSummary?.agent_id;
+ const targetName = agents.find(agent => agent.agent_id === targetID)?.display_name || sourceSummary?.service_name || targetID;
  const heading = section === "issues" ? (zh ? "问题" : "Issues") : section === "versions" ? (zh ? "版本" : "Versions") : (zh ? "实验" : "Experiments");
  useEffect(() => {
    const controller = new AbortController();
@@ -47,7 +50,10 @@ export function AnalysisWorkspace({ locale, jobs, initialJobID, onAnalyze, onJob
    {selected ? <article className="analysis-document" key={selected.job_id}>
     <header className="analysis-document-header"><div className="analysis-job-meta"><span>{jobKind(selected,zh)}</span><span className={`analysis-status status-${selected.state}`}>{jobState(selected.state,zh)}</span><time dateTime={selected.created_at}>{jobDate(selected.created_at,locale)}</time></div>
      <h2>{selected.pipeline === "analyze" ? (zh ? "Trace 分析报告" : "Trace analysis report") : (zh ? "候选改进与验证" : "Candidate improvement & evaluation")}</h2>
-     {selected.agent_definition && <p>{selected.agent_definition.name} · v{selected.agent_definition.revision}</p>}
+     <dl className="report-participants">
+      <div><dt>{zh ? "分析 Agent" : "Analysis Agent"}</dt><dd>{selected.agent_definition ? `${selected.agent_definition.name} · v${selected.agent_definition.revision}` : (zh ? "内置分析 Agent" : "Built-in analysis Agent")}</dd></div>
+      <div><dt>{zh ? "分析对象" : "Target Agent"}</dt><dd>{targetName || (zh ? "历史记录未标注目标 Agent" : "Target not recorded for this historical run")}</dd></div>
+     </dl>
      <div className="analysis-context"><span>{selected.source_trace_ids.length || (selected.source_trace_id ? 1 : 0)} Trace</span><span>{zh ? "执行次数" : "Attempts"} {selected.attempt ?? 0}</span>{selected.analysis_job_id && <button className="text-button" onClick={()=>onJobSelected(selected.analysis_job_id!)}>{zh ? "↗ 查看来源分析" : "↗ Source analysis"}</button>}</div>
     </header>
     {selected.error && <p className="analysis-alert" role="alert">{selected.error}</p>}

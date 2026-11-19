@@ -26,8 +26,13 @@ export async function fixtureServer(overrides = {}) {
     holdAgents: false, heldClosed: false, failTraceList: false, failJobs: false,
     traces: structuredClone(traces), completedJob: structuredClone(completed),
     ...overrides };
-  const currentJob = () => state.jobCancelled ? { ...baseJob, state: "cancelled", cancel_requested: true }
-    : state.jobComplete ? state.completedJob : { ...baseJob, cancel_requested: state.jobCancelRequested };
+  const currentJob = () => {
+    const job = state.jobCancelled ? { ...baseJob, state: "cancelled", cancel_requested: true }
+      : state.jobComplete ? state.completedJob : { ...baseJob, cancel_requested: state.jobCancelRequested };
+    return state.analysisInput ? { ...job, pipeline: "analyze", agent_definition: state.analysisDefinition,
+      source_kind: "trace", source_agent_id: undefined, source_trace_id: state.analysisInput.trace_id,
+      source_trace_ids: [state.analysisInput.trace_id], evidence_pack: { trace_summary: state.traces.find(trace => trace.trace_id === state.analysisInput.trace_id) } } : job;
+  };
   const json = (res, value, status = 200) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(value)); };
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url, "http://localhost").pathname;
@@ -44,7 +49,8 @@ export async function fixtureServer(overrides = {}) {
       if (pathname === "/v1/analysis-jobs" && req.method === "POST") {
         let raw = ""; for await (const chunk of req) raw += chunk;
         state.analysisInput = JSON.parse(raw);
-        return json(res, { ...currentJob(), pipeline: "analyze", agent_definition: state.definitions.find(item => item.id === state.analysisInput.agent_definition_id) }, 202);
+        state.analysisDefinition = structuredClone(state.definitions.find(item => item.id === state.analysisInput.agent_definition_id) ?? null);
+        return json(res, currentJob(), 202);
       }
       if (pathname === "/v1/auth/session") return json(res, { authenticated: true, mode: "local", user: null });
       if (pathname === "/v1/agents" && req.method === "POST") {

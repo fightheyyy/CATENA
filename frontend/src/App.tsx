@@ -600,11 +600,11 @@ function RouteView({
 
   const module = navigationModule(route);
   return <Suspense fallback={<LoadingPanel label={copy[locale].loading} />}>
-    {module === "reports" && <div className="module-subnav"><h1>Reports</h1><nav className="module-tabs" aria-label="Reports">
+    {module === "reports" && <div className="module-subnav"><h1>Reports</h1><p className="module-description">{locale === "zh" ? "查看分析 Agent 对目标 Agent 的调查发现、改进候选和评测结果。每份报告保留分析双方与配置版本。" : "Review findings, proposed changes and evaluations. Each report identifies the analysis Agent, its configuration revision and the target Agent."}</p><nav className="module-tabs" aria-label="Reports">
       {([["reports",locale === "zh" ? "分析发现" : "Findings"],["evolution",locale === "zh" ? "改进与评测" : "Improvements"],["versions",locale === "zh" ? "候选版本与交付" : "Versions"]] as const).map(([key,label]) => <button key={key} aria-current={(route === key || (key === "reports" && route === "issues")) ? "page" : undefined} onClick={() => onNavigate(key)}>{label}</button>)}
     </nav></div>}
     {module === "connections" && route !== "settings" && <div className="module-subnav"><nav className="module-tabs" aria-label="Connections">
-      <button aria-current={route === "connections" || route === "apiKeys" ? "page" : undefined} onClick={() => onNavigate("connections")}>{locale === "zh" ? "Agent 与模型连接" : "Agents and model"}</button>
+      <button aria-current={route === "connections" || route === "apiKeys" ? "page" : undefined} onClick={() => onNavigate("connections")}>{locale === "zh" ? "目标 Agent 与模型服务" : "Target Agents and model services"}</button>
       <button aria-current={route === "traces" ? "page" : undefined} onClick={() => onNavigate("traces")}>{locale === "zh" ? "数据源运行记录" : "Source records"}</button>
     </nav></div>}
     {content}

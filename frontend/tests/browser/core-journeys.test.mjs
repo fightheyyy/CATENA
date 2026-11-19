@@ -61,7 +61,7 @@ test("An empty workspace starts at Connections with exactly three modules", asyn
   await page.goto(origin);
   await visible(page.getByRole("heading", { name: "Connections", exact: true }));
   assert.deepEqual(await page.locator(".sidebar nav button").allTextContents(), ["Connections", "Agent Studio", "Reports"]);
-  await visible(page.getByRole("textbox", { name: "Agent 名称", exact: true }));
+  await visible(page.getByRole("textbox", { name: "目标 Agent 名称", exact: true }));
   assert.equal(state.requests.some(item => ["/v1/analysis-jobs", "/v1/traces"].includes(item.path)), false);
 });
 
@@ -137,7 +137,7 @@ test("Agent setup copies a shell-safe secret only to clipboard and recovers firs
   state.agents = [];
   state.failConnection = true;
   await page.goto(origin + "/api-keys");
-  await page.getByRole("textbox", { name: "Agent 名称", exact: true }).fill("O'Brien 本地 Agent");
+  await page.getByRole("textbox", { name: "目标 Agent 名称", exact: true }).fill("O'Brien 本地 Agent");
   await page.getByRole("button", { name: "生成接入密钥", exact: true }).click();
   await visible(page.getByText("检测失败，尚未确认接入状态", { exact: true }));
   const guide = page.locator(".agent-connection-guide");
@@ -177,7 +177,7 @@ test("Studio saves Skills and tool permissions, reloads them and runs the saved 
   const { page, origin, state } = await setup(t);
   state.modelConfigured = true;
   await page.goto(origin + "/studio");
-  await page.getByRole("textbox", { name: "名称", exact: true }).fill("格式分析 Agent");
+  await page.getByRole("textbox", { name: "分析 Agent 名称", exact: true }).fill("格式分析 Agent");
   await page.getByRole("textbox", { name: "System Prompt", exact: true }).fill("Investigate formatting with evidence");
   await page.getByRole("button", { name: "Skills", exact: true }).click();
   await page.getByRole("button", { name: "添加 Skill", exact: true }).click();
@@ -185,17 +185,19 @@ test("Studio saves Skills and tool permissions, reloads them and runs the saved 
   await page.getByRole("textbox", { name: "SKILL.md", exact: true }).fill("Check JSON formatting first");
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page.getByRole("checkbox", { name: /列出任务记录/ }).uncheck();
-  await page.getByRole("button", { name: "保存 Agent", exact: true }).click();
+  await page.getByRole("button", { name: "保存分析 Agent", exact: true }).click();
   await visible(page.getByRole("status"));
   assert.deepEqual(state.definitions[0].tools, ["get_trace"]);
   assert.equal(state.definitions[0].skills[0].content, "Check JSON formatting first");
   await page.reload();
   await visible(page.getByRole("heading", { name: "格式分析 Agent", exact: true }));
-  await page.getByRole("button", { name: "运行 Agent", exact: true }).click();
-  await page.getByRole("button", { name: "开始运行，生成报告", exact: true }).click();
+  await page.getByRole("button", { name: "选择分析对象", exact: true }).click();
+  await page.getByRole("button", { name: "开始分析", exact: true }).click();
   await page.waitForURL(/job=job-fixture/);
   assert.equal(state.analysisInput.agent_definition_id, "definition-fixture");
   assert.equal(state.analysisInput.trace_id, "trace-first");
+  await visible(page.locator(".report-participants").getByText("格式分析 Agent · v1", { exact: true }));
+  await visible(page.locator(".report-participants").getByText("浏览器测试 Agent", { exact: true }));
 });
 
 test("Connections records and Reports preserve exact evidence and review links", async (t) => {

@@ -1174,3 +1174,9 @@ to { transform: translateX(0); opacity: 1; } }
   .module-subnav { width: calc(100% - 32px); }
   .module-tabs button { font-size: 12px; padding: 11px 9px; }
 }
+
+.module-description { color: var(--muted); font-size: 13px; line-height: 1.7; max-width: 760px; margin: 0 0 14px; }
+.report-participants { display: flex; flex-wrap: wrap; gap: 14px 32px; margin: 18px 0; }
+.report-participants > div { min-width: 0; }
+.report-participants dt { color: var(--muted); font-size: 12px; margin-bottom: 5px; }
+.report-participants dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
