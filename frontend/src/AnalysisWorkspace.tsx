@@ -135,15 +135,24 @@ function ProblemReport({value,locale}:{value:unknown;locale:"zh"|"en"}) {
 }
 
 function StartImprovement({jobID,locale,onStarted}:{jobID:string;locale:"zh"|"en";onStarted:(job:AnalysisJob)=>void}) {
- const [opened,setOpened]=useState(false),[cases,setCases]=useState<{ id: string; label: string }[]>([]),[caseID,setCaseID]=useState(""),[baseline,setBaseline]=useState("Complete the supplied task faithfully."),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const zh = locale === "zh";
+ const [opened,setOpened]=useState(false),[cases,setCases]=useState<{ id: string; label: string }[]>([]),[caseID,setCaseID]=useState(""),[baseline,setBaseline]=useState("Complete the supplied task faithfully."),[strategy,setStrategy]=useState("gepa-pareto"),[rounds,setRounds]=useState(2),[guidance,setGuidance]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
  const replay=useRef({signature:"",key:""});
  useEffect(()=>{if(opened)void api.datasets().then(r=>setCases(r.datasets.filter(d=>d.analysis_job_id===jobID).map(d=>({id:d.id,label:d.train.harbor_id+" / "+d.validation.harbor_id})))).catch(e=>setError(String(e)));},[opened,jobID]);
- return <section className="analysis-decision" aria-label="Human improvement decision"><span className="eyebrow">{locale==="zh"?"下一步 · 由你决定":"NEXT · YOUR DECISION"}</span><h3>{locale==="zh"?"要针对这些问题生成候选吗？":"Generate a candidate for these findings?"}</h3><p>{locale==="zh"?"分析已保存。由你决定是否优化；也可以保留报告，结束本次分析。":"Analysis saved. You decide whether to improve; keeping the report ends the analysis."}</p>
- {!opened?<button className="primary-button compact" onClick={()=>setOpened(true)}>{locale==="zh"?"选择数据集，启动优化":"Choose to improve…"}</button>:<form onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");const signature=JSON.stringify([jobID,caseID,baseline]);if(replay.current.signature!==signature)replay.current={signature,key:crypto.randomUUID()};try{onStarted(await api.startImprovementJob(jobID,caseID,baseline,replay.current.key));}catch(cause){setError(String(cause));}finally{setBusy(false);}}}>
- <label htmlFor="improvement-case">{locale === "zh" ? "数据集版本" : "Dataset version"}</label><select id="improvement-case" required value={caseID} onChange={e=>setCaseID(e.target.value)}><option value="">{locale === "zh" ? "选择已冻结的数据集" : "Select a frozen dataset"}</option>{cases.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select>
- {cases.length === 0 && <p><a href="/datasets">{locale === "zh" ? "先冻结训练和验证用例" : "Freeze training and validation cases first"}</a></p>}
+ return <section className="analysis-decision" aria-label="Human improvement decision"><span className="eyebrow">{zh?"下一步 · 由你决定":"NEXT · YOUR DECISION"}</span><h3>{zh?"要针对这些问题生成候选吗？":"Generate a candidate for these findings?"}</h3><p>{zh?"分析已保存。由你决定是否优化；也可以保留报告，结束本次分析。":"Analysis saved. You decide whether to improve; keeping the report ends the analysis."}</p>
+ {!opened?<button className="primary-button compact" onClick={()=>setOpened(true)}>{zh?"选择数据集，启动优化":"Choose to improve…"}</button>:<form onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");const signature=JSON.stringify([jobID,caseID,baseline,strategy,rounds,guidance]);if(replay.current.signature!==signature)replay.current={signature,key:crypto.randomUUID()};try{onStarted(await api.startImprovementJob(jobID,caseID,baseline,replay.current.key,{strategy,maxRounds:rounds,guidance}));}catch(cause){setError(String(cause));}finally{setBusy(false);}}}>
+ <label htmlFor="improvement-case">{zh ? "数据集版本" : "Dataset version"}</label><select id="improvement-case" required value={caseID} onChange={e=>setCaseID(e.target.value)}><option value="">{zh ? "选择已冻结的数据集" : "Select a frozen dataset"}</option>{cases.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select>
+ {cases.length === 0 && <p><a href="/datasets">{zh ? "先冻结训练和验证用例" : "Freeze training and validation cases first"}</a></p>}
+ <label htmlFor="improvement-strategy">{zh ? "优化策略（RSI Strategy）" : "Optimization strategy (RSI)"}</label>
+ <select id="improvement-strategy" value={strategy} onChange={e=>setStrategy(e.target.value)}>
+  <option value="gepa-pareto">{zh ? "GEPA / DGM 帕累托归档演进（多轮反思 + 成本权衡）" : "GEPA / DGM Pareto archive evolution"}</option>
+  <option value="reflexion-multi-round">{zh ? "Reflexion / TextGrad 多轮失败反思" : "Reflexion / TextGrad multi-round reflection"}</option>
+  <option value="single-shot">{zh ? "Single-Shot 单轮基线改进" : "Single-shot baseline improvement"}</option>
+ </select>
+ {strategy !== "single-shot" && <label>{zh ? "最大反思轮次（受预算硬上限控制，1–4）" : "Max reflection rounds (budget-capped, 1–4)"}<input type="number" min={2} max={4} value={rounds} onChange={e=>setRounds(Number(e.target.value) || 2)} /></label>}
+ <label>{zh ? "自定义 RSI 策略指引（可选，不突破 Held-out 隔离与安全边界）" : "Custom RSI strategy guidance (optional; cannot bypass held-out isolation)"}<textarea rows={3} maxLength={4096} value={guidance} onChange={e=>setGuidance(e.target.value)} placeholder={zh ? "例如：优先精简提示词减少冗余工具调用，严禁硬编码测试路径。" : "For example: prefer minimal concise Skills that avoid redundant shell retries."} /></label>
  <label>DSH baseline personaPrefix<textarea required maxLength={32768} value={baseline} onChange={e=>setBaseline(e.target.value)} /></label>
- <button className="primary-button compact" type="submit" disabled={busy||!caseID}>{locale==="zh"?"人工确认，启动优化":"Confirm and start improvement"}</button><button className="secondary-button compact" type="button" onClick={()=>setOpened(false)} disabled={busy}>{locale==="zh"?"暂不优化":"Keep analysis only"}</button>
+ <button className="primary-button compact" type="submit" disabled={busy||!caseID}>{zh?"人工确认，启动优化":"Confirm and start improvement"}</button><button className="secondary-button compact" type="button" onClick={()=>setOpened(false)} disabled={busy}>{zh?"暂不优化":"Keep analysis only"}</button>
  {error&&<p role="alert">{error}</p>}</form>}</section>;
 }
 
@@ -160,8 +169,14 @@ function ArtifactPayload({value,onError}:{value:unknown;onError:(message:string)
 function Compare({ value, locale }: { value: unknown; locale: "zh" | "en" }) {
  const zh = locale === "zh";
  if (!value || typeof value !== "object" || !("compare" in value) || !Array.isArray(value.compare)) return null;
+ const archive = "archive" in value && Array.isArray(value.archive) ? (value.archive as { round: number; candidate_id: string; parent_id: string; notes: string; probe_input_tokens?: number | null; probe_output_tokens?: number | null; probe_seconds?: number | null; pareto_frontier?: boolean }[]) : [];
  return <section className="analysis-compare" aria-label="Baseline / Candidate Compare"><h4>{zh ? "基线 / 候选对比" : "Baseline / Candidate Compare"}</h4>
   <p>{zh ? "每个 Case 各执行 1 次，不能证明普遍提升。缺失指标显示为 ?。" : "One trial per Case and arm does not establish general improvement. Missing metrics are unknown."}</p>
+  {archive.length > 0 && <section aria-label="RSI Archive"><h5>{zh ? "RSI 演进归档与帕累托前沿" : "RSI Lineage Archive & Pareto Frontier"}</h5>
+   <div className="comparison-table"><table><thead><tr><th scope="col">{zh ? "轮次" : "Round"}</th><th scope="col">{zh ? "候选 / 父版本" : "Candidate / Parent"}</th><th scope="col">{zh ? "探测 Token" : "Probe tokens"}</th><th scope="col">{zh ? "耗时（秒）" : "Seconds"}</th><th scope="col">{zh ? "前沿状态" : "Frontier"}</th></tr></thead>
+    <tbody>{archive.map(item => <tr key={item.candidate_id}><td>R{item.round}</td><td><code>{item.candidate_id.slice(0, 8)}</code> ← <code>{item.parent_id.slice(0, 8)}</code></td><td>{item.probe_input_tokens ?? "?"} / {item.probe_output_tokens ?? "?"}</td><td>{item.probe_seconds?.toFixed(2) ?? "?"}</td><td>{item.pareto_frontier ? (zh ? "★ 帕累托前沿" : "★ Pareto Frontier") : (zh ? "已归档" : "Archived")}</td></tr>)}</tbody>
+   </table></div>
+  </section>}
   {value.compare.map((pair, i) => <section key={i}><h5>{pair.case_id} · {pair.held_out ? (zh ? "独立验证 Case" : "held-out") : (zh ? "复用优化 Case" : "optimization Case reused")}</h5>
    {Array.isArray(pair.regressed_metrics) && pair.regressed_metrics.length > 0 && <p role="status">{zh ? "检测到回归" : "Regressions"} · {pair.regressed_metrics.join(", ")}</p>}
    <div className="comparison-table"><table><thead><tr><th scope="col">{zh ? "方案" : "Arm"}</th><th scope="col">{zh ? "通过 / 执行次数" : "Verifier pass / trials"}</th><th scope="col">{zh ? "命令错误 / 工具调用" : "Nonzero command exits / tool calls"}</th><th scope="col">{zh ? "输入 / 输出 Token" : "Input / output tokens"}</th><th scope="col">{zh ? "耗时（秒）" : "Seconds"}</th><th scope="col">{zh ? "费用（USD）" : "USD"}</th></tr></thead>

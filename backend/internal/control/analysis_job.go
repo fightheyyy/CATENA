@@ -57,7 +57,7 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 		}
 		for key := range options {
 			switch key {
-			case "case_id", "baseline", "budget", "validation_case_ids", "dataset_id":
+			case "case_id", "baseline", "budget", "validation_case_ids", "dataset_id", "strategy", "strategy_guidance":
 			default:
 				writeProblem(w, 400, "unsupported improvement option")
 				return

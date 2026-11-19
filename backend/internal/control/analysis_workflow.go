@@ -40,13 +40,15 @@ type investigationRequest struct {
 }
 
 type improvementOptions struct {
-	TargetAgentID   string            `json:"target_agent_id,omitempty"`
-	DatasetID       string            `json:"dataset_id,omitempty"`
-	CaseHashes      map[string]string `json:"case_hashes,omitempty"`
-	Case            string            `json:"case_id"`
-	Baseline        json.RawMessage   `json:"baseline,omitempty"`
-	Budget          json.RawMessage   `json:"budget,omitempty"`
-	ValidationCases []string          `json:"validation_case_ids,omitempty"`
+	TargetAgentID    string            `json:"target_agent_id,omitempty"`
+	DatasetID        string            `json:"dataset_id,omitempty"`
+	CaseHashes       map[string]string `json:"case_hashes,omitempty"`
+	Case             string            `json:"case_id"`
+	Baseline         json.RawMessage   `json:"baseline,omitempty"`
+	Budget           json.RawMessage   `json:"budget,omitempty"`
+	ValidationCases  []string          `json:"validation_case_ids,omitempty"`
+	Strategy         string            `json:"strategy,omitempty"`
+	StrategyGuidance string            `json:"strategy_guidance,omitempty"`
 }
 
 type improvementRequest struct {

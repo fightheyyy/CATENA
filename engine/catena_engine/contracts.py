@@ -88,9 +88,9 @@ class Budget:
     seconds: int = 900
 
     def __post_init__(self):
-        for value, limit in ((self.agent_turns, 1), (self.trials, 64), (self.seconds, 3600)):
+        for value, limit in ((self.agent_turns, 4), (self.trials, 64), (self.seconds, 3600)):
             if type(value) is not int or not 1 <= value <= limit:
-                raise OptimizationError("budget requires positive agent_turns=1, trials ≤64 and seconds ≤3600")
+                raise OptimizationError("budget requires positive agent_turns ≤4, trials ≤64 and seconds ≤3600")
 
 
 @dataclass(frozen=True)

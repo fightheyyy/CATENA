@@ -111,6 +111,9 @@ export function AgentStudio({ locale, workspace, onOpenJob, initialAgentID }: {
                 agent_definition_id: draft.id, trace_id: traceID, objective: String(data.get("objective") || ""),
                 train_case_id: String(data.get("train") || ""), validation_case_id: String(data.get("validation") || ""),
                 train_expected: String(data.get("train_expected") || ""), validation_expected: String(data.get("validation_expected") || ""),
+                strategy: String(data.get("strategy") || "single-shot"),
+                max_rounds: Number(data.get("max_rounds") || 1),
+                strategy_guidance: String(data.get("strategy_guidance") || ""),
                 baseline: { "dsh-system-prompt.json": JSON.stringify({ personaPrefix: String(data.get("baseline") || "") }) },
               });
               setWorkflowID(run.id); setWorkflowState("investigate");
@@ -127,6 +130,9 @@ export function AgentStudio({ locale, workspace, onOpenJob, initialAgentID }: {
             <label>{zh ? "复现用例预期行为" : "Expected reproduction behavior"}<textarea name="train_expected" required maxLength={4000} /></label>
             <label>{zh ? "独立验证用例" : "Held-out case"}<select name="validation" required defaultValue={cases[1]} key={cases.join("|")}>{cases.map(id => <option key={id}>{id}</option>)}</select></label>
             <label>{zh ? "验证用例预期行为" : "Expected held-out behavior"}<textarea name="validation_expected" required maxLength={4000} /></label>
+            <label>{zh ? "优化策略（RSI Strategy）" : "Optimization strategy (RSI)"}<select name="strategy" defaultValue="gepa-pareto"><option value="gepa-pareto">{zh ? "GEPA / DGM 帕累托归档演进" : "GEPA / DGM Pareto archive"}</option><option value="reflexion-multi-round">{zh ? "Reflexion / TextGrad 多轮反思" : "Reflexion / TextGrad multi-round"}</option><option value="single-shot">{zh ? "Single-Shot 单轮基线" : "Single-shot baseline"}</option></select></label>
+            <label>{zh ? "最大反思轮次（1–4）" : "Max reflection rounds (1–4)"}<input name="max_rounds" type="number" min={1} max={4} defaultValue={2} /></label>
+            <label>{zh ? "自定义 RSI 策略指引（可选）" : "Custom RSI strategy guidance (optional)"}<textarea name="strategy_guidance" maxLength={4096} /></label>
             <label>{zh ? "被改进 Agent 当前的系统提示词" : "Current system prompt of the target Agent"}<textarea name="baseline" required maxLength={32768} /></label>
             {cases.length < 2 && <p>{zh ? "需要先由管理员注册两个独立的 Harbor 任务用例。" : "An operator must register two independent Harbor cases first."}</p>}
           </>}

@@ -15,6 +15,15 @@ from .contracts import DSH_PROMPT, RESULT_SCHEMA, SCHEMA, Budget, Candidate, Con
 from .evaluation.evidence import render_trajectory
 from .evaluation.harbor import HarborCase, HarborEvaluator
 from .protocol import InvalidRequest, _model_config
+from .strategies import (
+    STRATEGIES,
+    ArchiveEntry,
+    StrategyConfig,
+    build_round_payload,
+    make_archive_entry,
+    select_best_candidate,
+    select_parent_for_round,
+)
 from .workflow_harness import WorkflowHarness
 from .workflow_profiles import SKILL
 
@@ -29,7 +38,7 @@ def trial_summary(trial):
     return summary
 
 
-def candidate(value, baseline, inherited=None):
+def candidate(value, baseline, inherited=None, *, parent_id=None, algorithm="harness-improvement-skill"):
     if (
         not isinstance(value, dict)
         or set(value) != {"text", "files"}
@@ -56,17 +65,19 @@ def candidate(value, baseline, inherited=None):
         p in files for p in (".agents/skills/harness-improvement/SKILL.md", ".agents/skills/trace-analysis/SKILL.md")
     ) or any(p.read_text() in files.values() for p in (SKILL, SKILL.parent.parent / "trace-analysis/SKILL.md")):
         raise OptimizationError("The internal analysis Skill cannot be installed in a target harness")
-    return Candidate(files, (baseline.id,), "harness-improvement-skill", value["text"])
+    return Candidate(files, (parent_id or baseline.id,), algorithm, value["text"])
 
 
 class Experiment:
-    def __init__(self, context, runtime, evaluator, budget, reserved, output):
+    def __init__(self, context, runtime, evaluator, budget, reserved, output, strategy: StrategyConfig | None = None):
         self.context, self.runtime, self.evaluator, self.budget = context, runtime, evaluator, budget
         self.reserved, self.output = reserved, output
+        self.strategy = strategy or StrategyConfig()
         self.cancelled = threading.Event()
         self.deadline = time.monotonic() + budget.seconds
         self.trials, self.attempted_trials, self.agent_turns, self.probe_calls = [], 0, 0, 0
         self.reply, self.failure = None, ""
+        self.replies: list[dict] = []
         self.proposed = None
 
     def remaining(self):
@@ -108,13 +119,15 @@ class Experiment:
         }
 
     def usage(self):
+        in_tokens = [r["input_tokens"] for r in self.replies if r.get("input_tokens") is not None]
+        out_tokens = [r["output_tokens"] for r in self.replies if r.get("output_tokens") is not None]
         return {
             "agent_turns": self.agent_turns,
             "model_requests": None,
             "attempted_trials": self.attempted_trials,
-            "input_tokens": self.reply["input_tokens"] if self.reply else None,
-            "output_tokens": self.reply["output_tokens"] if self.reply else None,
-            "analysis_usage_complete": self.reply is not None,
+            "input_tokens": sum(in_tokens) if in_tokens and len(in_tokens) == len(self.replies) else None,
+            "output_tokens": sum(out_tokens) if out_tokens and len(out_tokens) == len(self.replies) else None,
+            "analysis_usage_complete": bool(self.replies) and len(in_tokens) == len(self.replies) and len(out_tokens) == len(self.replies),
             "trial_usage_complete": len(self.trials) == self.attempted_trials
             and all(t.input_tokens is not None and t.output_tokens is not None for t in self.trials),
         }
@@ -122,36 +135,85 @@ class Experiment:
     def run(self, validation):
         ctx = self.context
         baseline = self.trial(ctx.case_id, ctx.baseline, "probe")
-        prompt = json.dumps(
-            {
-                "evidence": ctx.evidence,
-                "evidence_refs": ctx.evidence_refs,
-                "evaluation_case_instruction_untrusted": self.evaluator.task_prompt(ctx.case_id),
-                "baseline": dict(ctx.baseline.files),
-                "baseline_observation": self.observation(baseline),
-            },
-            ensure_ascii=False,
-        )
-        if len(prompt.encode()) > 1_000_000:
-            raise OptimizationError("Analysis evidence exceeds input limit; no silent truncation")
-        self.agent_turns += 1
-        self.reply = self.runtime.run(
-            prompt, self.remaining(), None, self.output / "agent", self.cancelled, mode="dsh-optimize",
-        )
-        proposal = self.reply["value"]
-        if not isinstance(proposal, dict) or not {"text", "personaPrefix"} <= set(proposal) or set(proposal) - {"text", "personaPrefix", "skills"} or not isinstance(proposal.get("skills", []), list):
-            raise OptimizationError("DSH optimizer must return text and personaPrefix")
-        frozen = candidate(
-            {"text": proposal["text"], "files": [
-                {"path": DSH_PROMPT, "content": json.dumps({"personaPrefix": proposal["personaPrefix"]}, ensure_ascii=False)},
-                *proposal.get("skills", []),
-            ]},
-            ctx.baseline,
-        )
-        if frozen.content_sha256 == ctx.baseline.content_sha256:
-            raise OptimizationError("DSH proposal did not change the baseline")
-        self.trial(ctx.case_id, frozen, "probe")
-        self.remaining()
+        baseline_obs = self.observation(baseline)
+        task_prompt = self.evaluator.task_prompt(ctx.case_id)
+        max_rounds = 1 if self.strategy.name == "single-shot" else self.budget.agent_turns
+        available_probes = max(1, self.budget.trials - self.reserved - self.attempted_trials)
+        total_rounds = min(max_rounds, available_probes)
+
+        candidates_by_id: dict[str, Candidate] = {}
+        seen_hashes: set[str] = {ctx.baseline.content_sha256}
+        archive: list[ArchiveEntry] = []
+        prior_observations: list[dict] = []
+
+        for round_index in range(1, total_rounds + 1):
+            parent = select_parent_for_round(self.strategy, ctx.baseline, candidates_by_id, archive)
+            round_payload = build_round_payload(
+                strategy=self.strategy,
+                round_index=round_index,
+                total_rounds=total_rounds,
+                evidence=ctx.evidence,
+                evidence_refs=ctx.evidence_refs,
+                task_prompt=task_prompt,
+                baseline=ctx.baseline,
+                parent=parent,
+                baseline_observation=baseline_obs,
+                prior_observations=prior_observations,
+                archive=archive,
+            )
+            prompt = json.dumps(round_payload, ensure_ascii=False)
+            if len(prompt.encode()) > 1_000_000:
+                raise OptimizationError("Analysis evidence exceeds input limit; no silent truncation")
+            self.agent_turns += 1
+            round_dir = self.output / "agent" if total_rounds == 1 else self.output / f"agent-round-{round_index}"
+            reply = self.runtime.run(
+                prompt, self.remaining(), None, round_dir, self.cancelled, mode="dsh-optimize",
+            )
+            self.reply = reply
+            self.replies.append(reply)
+            proposal = reply["value"]
+            if (
+                not isinstance(proposal, dict)
+                or not {"text", "personaPrefix"} <= set(proposal)
+                or set(proposal) - {"text", "personaPrefix", "skills"}
+                or not isinstance(proposal.get("skills", []), list)
+            ):
+                raise OptimizationError("DSH optimizer must return text and personaPrefix")
+            algo = "harness-improvement-skill" if self.strategy.name == "single-shot" else f"rsi-{self.strategy.name}"
+            proposed = candidate(
+                {
+                    "text": proposal["text"],
+                    "files": [
+                        {"path": DSH_PROMPT, "content": json.dumps({"personaPrefix": proposal["personaPrefix"]}, ensure_ascii=False)},
+                        *proposal.get("skills", []),
+                    ],
+                },
+                ctx.baseline,
+                inherited=parent.files,
+                parent_id=parent.id,
+                algorithm=algo,
+            )
+            if proposed.content_sha256 in seen_hashes:
+                if round_index == 1:
+                    raise OptimizationError("DSH proposal did not change the baseline")
+                # Subsequent reflection round converged to an already explored candidate; stop early.
+                break
+            seen_hashes.add(proposed.content_sha256)
+            probe_trial = self.trial(ctx.case_id, proposed, "probe")
+            self.remaining()
+            candidates_by_id[proposed.id] = proposed
+            entry = make_archive_entry(round_index, proposed, probe_trial, parent)
+            archive.append(entry)
+            prior_observations.append(
+                {
+                    "round": round_index,
+                    "candidate_id": proposed.id,
+                    "notes": proposed.notes,
+                    "observation": self.observation(probe_trial),
+                }
+            )
+
+        frozen, annotated_archive = select_best_candidate(self.strategy, candidates_by_id, archive)
         # Freeze before fresh comparisons; neither rewards nor held-out Cases reach the Agent.
         (self.output / "candidate.json").write_text(json.dumps(frozen.to_dict(), ensure_ascii=False), encoding="utf-8")
         comparisons = []
@@ -179,6 +241,8 @@ class Experiment:
             "baseline_id": ctx.baseline.id,
             "baseline": ctx.baseline.to_dict(),
             "candidates": [frozen.to_dict()],
+            "archive": [entry.to_dict() for entry in annotated_archive],
+            "pareto_frontier": [entry.candidate_id for entry in annotated_archive if entry.pareto_frontier],
             "attribution": frozen.notes,
             "compare": comparisons,
             "validation_case_ids": validation,
@@ -187,7 +251,7 @@ class Experiment:
             "limitations": [
                 "One pair per Case does not establish general improvement.",
                 "Optimization Case is reused unless distinct held-out Cases are supplied.",
-                "Analysis uses a Harness2-inspired Skill, not the original algorithm.",
+                "Reflection rounds observe sanitized Train trajectories only; Held-out cases and verifier rewards never enter optimizer context.",
                 "Missing usage/cost is unknown. No provider-enforced money or token cap.",
                 "Human review is required; no automatic installation.",
             ],
@@ -211,6 +275,8 @@ def parse(payload: dict):
         "model",
         "validation_case_ids",
         "analysis_input",
+        "strategy",
+        "strategy_guidance",
     }
     if set(payload) - allowed:
         raise OptimizationError("unknown Improvement request field")
@@ -242,11 +308,15 @@ def parse(payload: dict):
         model = _model_config(payload.get("model"))
     except InvalidRequest:
         raise OptimizationError("invalid owner model configuration") from None
-    return context, budget, model, cases
+    strategy = StrategyConfig(
+        name=payload.get("strategy", "single-shot"),
+        guidance=payload.get("strategy_guidance", ""),
+    )
+    return context, budget, model, cases, strategy
 
 
 def run_payload(payload: dict, cancelled=None) -> dict:
-    context, budget, model, validation = parse(payload)
+    context, budget, model, validation, strategy = parse(payload)
     if payload.get("analysis_input"):
         context = replace(
             context,
@@ -293,7 +363,7 @@ def run_payload(payload: dict, cancelled=None) -> dict:
     output.mkdir(parents=True, mode=0o700)
     evaluator = HarborEvaluator(cases, output, model)
     evaluator.preflight()
-    services = Experiment(context, runtime, evaluator, budget, reserved, output)
+    services = Experiment(context, runtime, evaluator, budget, reserved, output, strategy=strategy)
     if cancelled is not None:
         services.cancelled = cancelled
     try:
@@ -315,9 +385,12 @@ def run_payload(payload: dict, cancelled=None) -> dict:
     result["case_artifacts"] = {name: list(case.artifacts) for name, case in cases.items()}
     result["agent_artifact_dir"] = "agent"
     result["strategy"] = {
-        "name": "harness-improvement",
+        "name": strategy.name,
+        "paper_family": STRATEGIES[strategy.name]["paper_family"],
+        "rounds_executed": services.agent_turns,
+        "guidance_applied": bool(strategy.guidance),
         "skill_sha256": hashlib.sha256(SKILL.read_bytes()).hexdigest(),
-        "method": "Harness2-inspired; not native algorithm equivalence",
+        "method": STRATEGIES[strategy.name]["method"],
     }
     result["model"] = {
         "provider": model.provider,

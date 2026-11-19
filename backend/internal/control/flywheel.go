@@ -23,6 +23,9 @@ type flywheelInput struct {
 	TrainExpected      string            `json:"train_expected"`
 	ValidationExpected string            `json:"validation_expected"`
 	Baseline           map[string]string `json:"baseline"`
+	Strategy           string            `json:"strategy,omitempty"`
+	MaxRounds          int               `json:"max_rounds,omitempty"`
+	StrategyGuidance   string            `json:"strategy_guidance,omitempty"`
 }
 type flywheelRun struct {
 	ID          string          `json:"id"`
@@ -49,6 +52,8 @@ func (s *HTTPServer) createFlywheel(w http.ResponseWriter, r *http.Request) {
 		input.Train == input.Validation || !safeRuntimeID.MatchString(input.Train) || !safeRuntimeID.MatchString(input.Validation) ||
 		input.TrainExpected == "" || input.ValidationExpected == "" || len(input.Objective) > 4000 ||
 		len(input.TrainExpected) > 4000 || len(input.ValidationExpected) > 4000 ||
+		(input.Strategy != "" && input.Strategy != "single-shot" && input.Strategy != "reflexion-multi-round" && input.Strategy != "gepa-pareto") ||
+		input.MaxRounds < 0 || input.MaxRounds > 4 || len(input.StrategyGuidance) > 4096 ||
 		!validDSHBaseline(input.Baseline) {
 		writeProblem(w, 400, "Supply trace, DSH baseline and two confirmed cases with expected outcomes")
 		return
@@ -217,7 +222,21 @@ func (s *HTTPServer) advanceFlywheel(ctx context.Context, store *PostgresStore, 
 			fail(err)
 			return
 		}
-		options, _ := json.Marshal(map[string]any{"dataset_id": dataset.ID, "baseline": input.Baseline})
+		opts := map[string]any{"dataset_id": dataset.ID, "baseline": input.Baseline}
+		if input.Strategy != "" {
+			opts["strategy"] = input.Strategy
+		}
+		if input.StrategyGuidance != "" {
+			opts["strategy_guidance"] = input.StrategyGuidance
+		}
+		if input.MaxRounds > 1 || (input.Strategy != "" && input.Strategy != "single-shot") {
+			rounds := input.MaxRounds
+			if rounds < 2 {
+				rounds = 2
+			}
+			opts["budget"] = map[string]int{"agent_turns": rounds, "trials": 1 + rounds + 4}
+		}
+		options, _ := json.Marshal(opts)
 		var next AnalysisJob
 		err = s.invokeFlywheel(ctx, owner, id+"-improve", CreateAnalysisRequest{Pipeline: "improve", AnalysisJobID: analysis, Options: options}, s.createAnalysisJob, &next)
 		if err != nil {

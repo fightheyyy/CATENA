@@ -156,10 +156,34 @@ export const api = {
       body: JSON.stringify({ pipeline: input.pipeline ?? "analyze", agent_id: agentID, window_start: input.window_start, window_end: input.window_end, objective: input.objective, options: input.options }),
     }),
   ),
-  startImprovementJob: async (analysisJobID: string, datasetID: string, baseline: string, idempotencyKey: string) => normalizeAnalysisJob(
-    await request<unknown>("/v1/analysis-jobs", {method:"POST",headers:{"Idempotency-Key":idempotencyKey},
-      body:JSON.stringify({pipeline:"improve",analysis_job_id:analysisJobID,options:{dataset_id:datasetID,baseline:{"dsh-system-prompt.json":JSON.stringify({personaPrefix:baseline})}}})}),
-  ),
+  startImprovementJob: async (
+    analysisJobID: string,
+    datasetID: string,
+    baseline: string,
+    idempotencyKey: string,
+    strategyOptions?: { strategy?: string; maxRounds?: number; guidance?: string },
+  ) => {
+    const options: Record<string, unknown> = {
+      dataset_id: datasetID,
+      baseline: { "dsh-system-prompt.json": JSON.stringify({ personaPrefix: baseline }) },
+    };
+    const strategy = strategyOptions?.strategy;
+    if (strategy && strategy !== "single-shot") {
+      const rounds = Math.max(2, Math.min(4, strategyOptions?.maxRounds ?? 2));
+      options.strategy = strategy;
+      options.budget = { agent_turns: rounds, trials: 1 + rounds + 4 };
+    }
+    if (strategyOptions?.guidance?.trim()) {
+      options.strategy_guidance = strategyOptions.guidance.trim();
+    }
+    return normalizeAnalysisJob(
+      await request<unknown>("/v1/analysis-jobs", {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({ pipeline: "improve", analysis_job_id: analysisJobID, options }),
+      }),
+    );
+  },
   apiTokens: () => request<{ api_tokens: ApiToken[] }>("/v1/me/api-tokens"),
   createApiToken: (name: string) =>
     request<{ api_token: ApiToken; token: string }>("/v1/me/api-tokens", {

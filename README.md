@@ -55,9 +55,10 @@
 - **明确的确认与背压边界**（[TRACE_DATA_PLANE.md](docs/TRACE_DATA_PLANE.md)）：Go Ingress 强行覆写客户端不可信的 `owner.id` / `agent.id` 并实施并发与 30 MiB 包体限流；Gateway 与 Consumer 禁用异步内存队列（`sending_queue.enabled: false`、`async_insert: false`），Kafka `required_acks: -1`，Consumer 在 ClickHouse 实际 `INSERT` 完成后才提交位点。
 - **读幂等与查询优化**：ClickHouse 使用 `ReplacingMergeTree(CatenaIngestedAt)`，排序键 `(CatenaOwnerId, TraceId, SpanId)` 并按 Owner 稳定哈希分 16 区，读视图执行 `FINAL` 确保 At-least-once 重投下逻辑不重复、跨租户互不覆盖；列表查询仅扫物化窄列，详情页按需解码完整大 Payload 元数据，避免大列全扫 OOM。
 
-### 4. 防数据泄漏的容器化评测闭环
-- **防刷分与防过拟合**（[improvement.py](engine/catena_engine/improvement.py)）：每个评测用例连同指令、环境配方与外部 Verifier 计算 `SHA-256` 指纹冻结；Held-out 验证集指令与 Reward 物理隔离，绝不进入优化器上下文。
-- **先冻结后对照**：候选 Prompt/Skill 产出后先冻结为不可变产物，再由 **Harbor** 在新鲜 Docker 容器中对 Baseline 与 Candidate 做独立双盲对照，保留原生轨迹、Verifier 得分、回归项与 Token 开销，未获人工 Adopt 审批严禁导出，并同时提供 Baseline 回滚包。
+### 4. 防数据泄漏的容器化评测闭环与可插拔 RSI 优化策略
+- **可插拔 RSI 策略注册表**（[strategies.py](engine/catena_engine/strategies.py) / [improvement.py](engine/catena_engine/improvement.py)）：支持按需选择 **`single-shot`**（单轮基线）、**`reflexion-multi-round`**（Reflexion / TextGrad 风格多轮失败轨迹反思）或 **`gepa-pareto`**（GEPA / DGM 风格候选谱系归档 + Token/耗时帕累托前沿择优），并支持注入用户自定义 `strategy_guidance` 反思指引（受 `1..4` 轮硬预算与保留对比配额严格约束）。
+- **防刷分与防过拟合**：每个评测用例连同指令、环境配方与外部 Verifier 计算 `SHA-256` 指纹冻结；**无论选用何种 RSI 策略或自定义指引，Held-out 验证集指令与 Verifier Reward 均物理隔离，绝不进入优化器上下文**。
+- **先冻结后对照**：候选 Prompt/Skill 产出后先冻结为不可变产物，再由 **Harbor** 在新鲜 Docker 容器中对 Baseline 与 Candidate 做独立双盲对照，保留原生轨迹、演进谱系归档、Verifier 得分、回归项与 Token 开销，未获人工 Adopt 审批严禁导出，并同时提供 Baseline 回滚包。
 
 ---
 
@@ -136,7 +137,7 @@ OpenFlywheel v0.1 的核心目标是**把数据飞轮底层的三块硬核基础
 1. **控制台心智已收敛为 CI 流水线（已去一级 `Agent Studio` 化）**：控制台一级导航现已收敛为 **`Traces`（线上取证与一键分析）→ `评测 CI`（分析发现 / 冻结数据集 / 对比评测 / 版本与交付）→ `接入与策略`（目标 Agent 接入与折叠的诊断策略/Skills）**，同时 `GET /v1/system/status` 新增暴露 Managed Execution Harness 运行时遥测（含 `brain_turns` 队列、活跃 Worker 数与 `unsafe_side_effect_blocked` 熔断统计）。
 2. **解耦目标 Harness（抽象 `Harness Adapter`）**：v0.1 观测层支持通用 OTLP，但优化交付层绑定了 DSH（`dsh-system-prompt.json` + `.agents/skills/*/SKILL.md`）。v0.2 将抽象统一 `Harness Adapter` 接口，支持插拔适配 Claude Code、Codex 与自定义业务 Agent。
 3. **打通两级分析与自动复现**：将当前离线的确定性 Trace 聚类扫描（`tap/catena_tap/failure_cli`）接入后端流水线，并在深度取证阶段直接草拟去敏 Harbor 复现用例与 Verifier，降低人工注册用例门槛。
-4. **多轮受控反思优化**：将当前单轮候选生成升级为带预算上限与早停的 2～3 轮 `Propose → Train Probe → Failure Diff Feedback → Refine` 闭环，并在更大规模真实 CLI / Tool-use Held-out 基准集上交付帕累托评分卡。
+4. **已内置可插拔 RSI 策略框架（v0.1.4 已交付）**：现已内置 `single-shot`、`reflexion-multi-round`（Reflexion/TextGrad）与 `gepa-pareto`（GEPA/DGM 帕累托归档）三种可插拔优化策略与自定义 `strategy_guidance` 入口；后续将在更大规模真实 CLI / Tool-use Held-out 基准集上持续积累长期帕累托评测数据。
 
 ---
 

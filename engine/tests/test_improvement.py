@@ -157,7 +157,9 @@ def test_internal_analysis_skill_cannot_cross_into_target_harness():
         {"case_id": "../outside"},
         {"budget": {"model_calls": 1}},
         {"budget": {"agent_turns": True}},
-        {"budget": {"agent_turns": 2}},
+        {"budget": {"agent_turns": 5}},
+        {"strategy": "unknown-algorithm"},
+        {"strategy_guidance": "x" * 5000},
         {"validation_case_ids": ["training"]},
         {"validation_case_ids": ["heldout", "heldout"]},
     ],
@@ -252,3 +254,95 @@ def test_dsh_candidate_inherits_prompt_and_adds_validated_skill():
     ]}, ctx.baseline)
     assert improved.files[DSH_PROMPT] == ctx.baseline.files[DSH_PROMPT]
     assert path in improved.files
+
+
+def test_reflexion_multi_round_feeds_sanitized_train_diff_without_leakage(tmp_path):
+    ctx = context()
+    evaluator = Evaluator()
+
+    class MultiRoundRuntime:
+        def __init__(self):
+            self.prompts = []
+
+        def run(self, prompt, timeout, tool, output, cancelled, *, mode):
+            self.prompts.append(prompt)
+            assert "HIDDEN_VERIFIER_SENTINEL" not in prompt and "heldout" not in prompt
+            turn = len(self.prompts)
+            if turn == 1:
+                assert "prior_train_probe_observations" not in prompt
+                assert "Focus on tool fallback." in prompt
+                return {
+                    "value": {"text": "Round 1 hypothesis", "personaPrefix": "Check rg first."},
+                    "input_tokens": 12,
+                    "output_tokens": 4,
+                }
+            assert "prior_train_probe_observations" in prompt
+            assert "Round 1 hypothesis" in prompt
+            return {
+                "value": {"text": "Round 2 refined rule", "personaPrefix": "Fall back from rg to grep -rn immediately."},
+                "input_tokens": 15,
+                "output_tokens": 5,
+            }
+
+    from catena_engine.strategies import StrategyConfig
+
+    runtime = MultiRoundRuntime()
+    strategy = StrategyConfig(name="reflexion-multi-round", guidance="Focus on tool fallback.")
+    result = Experiment(ctx, runtime, evaluator, Budget(agent_turns=2, trials=7), 4, tmp_path, strategy=strategy).run(["heldout"])
+    assert result["usage"]["agent_turns"] == 2
+    assert result["usage"]["input_tokens"] == 27 and result["usage"]["output_tokens"] == 9
+    assert len(result["archive"]) == 2
+    assert result["archive"][1]["parent_id"] == result["archive"][0]["candidate_id"]
+    assert result["candidates"][0]["id"] == result["archive"][1]["candidate_id"]
+    assert result["usage"]["attempted_trials"] == 7
+
+
+def test_gepa_pareto_selects_frontier_candidate_and_records_lineage(tmp_path):
+    ctx = context()
+
+    class CostedEvaluator(Evaluator):
+        def __init__(self):
+            super().__init__()
+            self.costs = [(100, 20, 4.0), (400, 80, 5.0), (150, 30, 2.0)]
+
+        def probe(self, case_id, harness, timeout, cancelled=None):
+            idx = len(self.seen)
+            in_tok, out_tok, sec = self.costs[idx] if idx < len(self.costs) else (150, 30, 2.0)
+            self.seen.append((case_id, harness.id))
+            return Trial(
+                str(len(self.seen)),
+                case_id,
+                harness.id,
+                ATIF,
+                "final reply",
+                True,
+                {"HIDDEN_VERIFIER_SENTINEL": 1},
+                in_tok,
+                out_tok,
+                seconds=sec,
+                deliverables={"/workspace/result.json": "2"},
+            )
+
+    class GepaRuntime:
+        def __init__(self):
+            self.prompts = []
+
+        def run(self, prompt, timeout, tool, output, cancelled, *, mode):
+            self.prompts.append(prompt)
+            assert "HIDDEN_VERIFIER_SENTINEL" not in prompt and "heldout" not in prompt
+            turn = len(self.prompts)
+            if turn == 1:
+                return {"value": {"text": "Verbose candidate", "personaPrefix": "Verbose instruction."}, "input_tokens": 10, "output_tokens": 2}
+            assert "pareto_archive" in prompt
+            return {"value": {"text": "Concise Pareto winner", "personaPrefix": "Concise instruction."}, "input_tokens": 10, "output_tokens": 2}
+
+    from catena_engine.strategies import StrategyConfig
+
+    evaluator = CostedEvaluator()
+    strategy = StrategyConfig(name="gepa-pareto")
+    result = Experiment(ctx, GepaRuntime(), evaluator, Budget(agent_turns=2, trials=7), 4, tmp_path, strategy=strategy).run(["heldout"])
+    assert len(result["archive"]) == 2
+    # Round 2 (180 tok, 2.0s) strictly dominates Round 1 (480 tok, 5.0s) on the Pareto frontier.
+    assert result["pareto_frontier"] == [result["archive"][1]["candidate_id"]]
+    assert result["candidates"][0]["id"] == result["archive"][1]["candidate_id"]
+    assert result["archive"][1]["parent_id"] == result["archive"][0]["candidate_id"]
