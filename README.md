@@ -133,7 +133,7 @@ Content-Type: application/json
 
 OpenFlywheel v0.1 的核心目标是**把数据飞轮底层的三块硬核基础设施（Trace 数据面、高可靠执行引擎、防泄漏评测交付门禁）打牢并跑通真实闭环**。我们同样清醒地记录当前 v0.1 的已知边界与演进方向：
 
-1. **控制台心智收敛（去 `Agent Studio` 化）**：v0.1 前端包含 `Connections`、`Agent Studio`、`Reports` 三个模块（用以验证分析配置版本快照与服务端工具白名单）。实践复盘表明，强制用户在查 Trace 前配置分析 Agent 心智偏重——v0.2 将把诊断与优化策略收敛为内置模板，交互回归原生的 **`Failed Trace Cluster → Repro Case → Patch Diff → CI Scorecard → Adopt/Rollback`**。
+1. **控制台心智已收敛为 CI 流水线（已去一级 `Agent Studio` 化）**：控制台一级导航现已收敛为 **`Traces`（线上取证与一键分析）→ `评测 CI`（分析发现 / 冻结数据集 / 对比评测 / 版本与交付）→ `接入与策略`（目标 Agent 接入与折叠的诊断策略/Skills）**，同时 `GET /v1/system/status` 新增暴露 Managed Execution Harness 运行时遥测（含 `brain_turns` 队列、活跃 Worker 数与 `unsafe_side_effect_blocked` 熔断统计）。
 2. **解耦目标 Harness（抽象 `Harness Adapter`）**：v0.1 观测层支持通用 OTLP，但优化交付层绑定了 DSH（`dsh-system-prompt.json` + `.agents/skills/*/SKILL.md`）。v0.2 将抽象统一 `Harness Adapter` 接口，支持插拔适配 Claude Code、Codex 与自定义业务 Agent。
 3. **打通两级分析与自动复现**：将当前离线的确定性 Trace 聚类扫描（`tap/catena_tap/failure_cli`）接入后端流水线，并在深度取证阶段直接草拟去敏 Harbor 复现用例与 Verifier，降低人工注册用例门槛。
 4. **多轮受控反思优化**：将当前单轮候选生成升级为带预算上限与早停的 2～3 轮 `Propose → Train Probe → Failure Diff Feedback → Refine` 闭环，并在更大规模真实 CLI / Tool-use Held-out 基准集上交付帕累托评分卡。

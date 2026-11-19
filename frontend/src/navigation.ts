@@ -1,9 +1,19 @@
-export const primaryNavigationRoutes = ["connections", "studio", "reports"] as const;
+export const primaryNavigationRoutes = ["traces", "reports", "connections"] as const;
 
 export const routePaths = {
- connections:"/connections",studio:"/studio",reports:"/reports",
-  home: "/", assistant: "/assistant", agents: "/agents", apiKeys: "/api-keys",
-  traces: "/traces", issues: "/issues", datasets: "/datasets", evolution: "/experiments", versions: "/versions", settings: "/settings",
+  traces: "/traces",
+  reports: "/reports",
+  connections: "/connections",
+  studio: "/studio",
+  home: "/",
+  assistant: "/assistant",
+  agents: "/agents",
+  apiKeys: "/api-keys",
+  issues: "/issues",
+  datasets: "/datasets",
+  evolution: "/experiments",
+  versions: "/versions",
+  settings: "/settings",
 } as const;
 
 export type Route = keyof typeof routePaths;
@@ -12,7 +22,7 @@ export type EvidenceSelection = { agentID?: string; traceID?: string; jobID?: st
 export function readNavigation(location: { pathname: string; search: string }) {
   const matched = (Object.keys(routePaths) as Route[]).find((key) => routePaths[key] === location.pathname) ?? (location.pathname === "/evolution" ? "evolution" : "home");
   const query = new URLSearchParams(location.search);
-  const route = matched === "home" && !query.has("job") ? (query.has("agent") ? "studio" : "connections")
+  const route = matched === "home" && !query.has("job") ? "traces"
     : matched === "assistant" || (matched === "evolution" && query.has("agent") && !query.has("job")) ? "studio" : matched;
   return { route, agentID: query.get("agent") || "", traceID: query.get("trace") || "", jobID: query.get("job") || "" };
 }
@@ -25,8 +35,8 @@ export function navigationURL(route: Route, selection: EvidenceSelection = {}) {
   return routePaths[route === "assistant" ? "studio" : route] + (query.size ? `?${query}` : "");
 }
 
-export function navigationModule(route: Route): "connections" | "studio" | "reports" {
- if (["studio","datasets","assistant"].includes(route)) return "studio";
- if (["reports","issues","evolution","versions","home"].includes(route)) return "reports";
- return "connections";
+export function navigationModule(route: Route): "traces" | "reports" | "connections" {
+  if (["traces", "agents"].includes(route)) return "traces";
+  if (["reports", "issues", "datasets", "evolution", "versions", "home"].includes(route)) return "reports";
+  return "connections";
 }

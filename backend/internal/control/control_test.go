@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -55,4 +56,31 @@ func bearerRequest(
 		t.Fatal(err)
 	}
 	return response
+}
+
+func TestSystemStatusExposesHarnessTelemetry(t *testing.T) {
+	server := &HTTPServer{
+		store:   NewMemoryStore(),
+		sandbox: SandboxConfig{Token: "test-resident-brain-token-32-chars-minimum"},
+	}
+	req := httptest.NewRequest(http.MethodGet, "/v1/system/status", nil)
+	rec := httptest.NewRecorder()
+	server.systemStatus(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var payload struct {
+		Status  string `json:"status"`
+		Harness struct {
+			Mode          string         `json:"mode"`
+			SandboxPolicy string         `json:"sandbox_policy"`
+			BrainTurns    BrainTurnStats `json:"brain_turns"`
+		} `json:"harness"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Status != "ready" || payload.Harness.Mode != "managed_resident_brain" || payload.Harness.SandboxPolicy != "lazy_turn_local_no_egress" {
+		t.Fatalf("unexpected system status payload: %+v", payload)
+	}
 }

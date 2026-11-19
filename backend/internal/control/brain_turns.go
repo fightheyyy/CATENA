@@ -279,3 +279,28 @@ func (s *HTTPServer) restoreBrainAccess(ctx context.Context, store *PostgresStor
 	access.brain = &lease
 	return &access, true
 }
+
+type BrainTurnStats struct {
+	Queued                  int `json:"queued"`
+	Running                 int `json:"running"`
+	Completed               int `json:"completed"`
+	Failed                  int `json:"failed"`
+	UnsafeSideEffectBlocked int `json:"unsafe_side_effect_blocked"`
+	ActiveWorkers           int `json:"active_workers"`
+}
+
+func (s *PostgresStore) brainTurnStats(ctx context.Context) BrainTurnStats {
+	var stats BrainTurnStats
+	_ = s.db.QueryRowContext(ctx, `SELECT
+		COUNT(*) FILTER (WHERE state='queued'),
+		COUNT(*) FILTER (WHERE state='running' AND lease_until>clock_timestamp()),
+		COUNT(*) FILTER (WHERE state='completed'),
+		COUNT(*) FILTER (WHERE state='failed'),
+		COUNT(*) FILTER (WHERE state='failed' AND unsafe_started),
+		COUNT(DISTINCT worker_id) FILTER (WHERE state='running' AND lease_until>clock_timestamp() AND worker_id<>'')
+	FROM brain_turns`).Scan(
+		&stats.Queued, &stats.Running, &stats.Completed,
+		&stats.Failed, &stats.UnsafeSideEffectBlocked, &stats.ActiveWorkers,
+	)
+	return stats
+}

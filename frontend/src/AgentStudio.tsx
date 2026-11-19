@@ -82,8 +82,8 @@ export function AgentStudio({ locale, workspace, onOpenJob, initialAgentID }: {
     ["general", zh ? "基本配置" : "General"], ["skills", "Skills"], ["tools", "Tools"], ["workflow", "Workflows"],
   ];
   return <section className="page studio-page">
-    <header className="module-heading"><div><h1>Agent Studio</h1><p>{zh ? "这里创建 CATENA 中负责调查和改进的分析 Agent。它使用你配置的模型与 Skills，分析 Connections 中目标 Agent 的运行记录，结果保存在 Reports。" : "Create analysis Agents inside CATENA. They use your model and Skills to investigate target Agents connected through Connections, and publish findings in Reports."}</p></div>
-      <button className="primary-button compact" onClick={() => { setDraft(emptyAgent()); setTab("general"); setShowRun(false); setError(""); setStatus(""); }}>{zh ? "创建分析 Agent" : "Create analysis Agent"}</button>
+    <header className="module-heading"><div><h1>{zh ? "诊断与飞轮策略" : "Diagnostic & Flywheel Policies"}</h1><p>{zh ? "可选的高级策略配置：为内置分析与飞轮流水线追加领域 System Prompt、原生 SKILL.md 与工具权限白名单。日常排障可直接在 Traces 中一键发起分析。" : "Optional advanced policy configuration: attach domain System Prompts, native SKILL.md documents, and tool allowlists to built-in investigation and flywheel pipelines. For routine triage, start analysis directly from Traces."}</p></div>
+      <button className="primary-button compact" onClick={() => { setDraft(emptyAgent()); setTab("general"); setShowRun(false); setError(""); setStatus(""); }}>{zh ? "新建诊断策略" : "New diagnostic policy"}</button>
     </header>
     {error && <p className="analysis-alert" role="alert">{error}</p>}
     {status && <p role="status" className="studio-status">{status}</p>}

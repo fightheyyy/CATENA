@@ -19,14 +19,14 @@ type Theme = "system" | "light" | "dark";
 
 const copy = {
   zh: {
-    nav: { connections:"Connections",studio:"Agent Studio",reports:"Reports",home: "概览", assistant: "工作台", cases: "实验", agents: "Agent", apiKeys: "连接", conversations: "对话", traces: "Trace", issues: "问题", datasets: "数据集", evolution: "实验", versions: "版本", settings: "设置" },
+    nav: { connections: "接入与策略", studio: "诊断策略", reports: "评测 CI", home: "概览", assistant: "诊断策略", cases: "评测", agents: "Agent", apiKeys: "接入与策略", conversations: "对话", traces: "Traces", issues: "分析发现", datasets: "冻结数据集", evolution: "对比评测", versions: "版本与交付", settings: "设置" },
     signIn: "使用 GitHub 登录",
-    oauthFlowExpired: "登录流程已过期或从另一个地址发起。请重新登录，CATENA 会自动使用正确的回调地址。",
-    oauthUpstreamUnavailable: "GitHub 连接暂时超时，请重新登录。CATENA 不会保留失败的授权流程。",
+    oauthFlowExpired: "登录流程已过期或从另一个地址发起。请重新登录，OpenFlywheel 会自动使用正确的回调地址。",
+    oauthUpstreamUnavailable: "GitHub 连接暂时超时，请重新登录。OpenFlywheel 不会保留失败的授权流程。",
     oauthCancelled: "GitHub 授权已取消，你可以随时重新登录。",
-    landingTitle: "找出 AI Agent 的失败原因，验证改进效果。",
-    landingBody: "接入任务运行记录，分析失败原因，提出提示词或 Skill 修改，再用任务验证效果，审核后导出。",
-    landingNote: "原始运行留在端侧；CATENA 保存可追溯的分析证据。",
+    landingTitle: "面向生产 Agent 的故障取证、冻结评测与防回归交付。",
+    landingBody: "收集线上 Agent Trace，用证据链定位根因，在隔离容器中对照验证 Prompt 或 Skill 补丁，人工审批后导出并保留回滚基线。",
+    landingNote: "业务 Agent 继续运行在你自己的环境；OpenFlywheel 专注可靠取证与评测 CI 闭环。",
     homeTitle: "今天的 Agent 状态",
     homeBody: "分析任务失败原因，提出提示词或 Skill 修改，对照测试后审核导出。",
     agentsTitle: "Agent",
@@ -81,14 +81,14 @@ const copy = {
     latest: "最近更新",
   },
   en: {
-    nav: { connections:"Connections",studio:"Agent Studio",reports:"Reports",home: "Overview", assistant: "Workspace", cases: "Experiments", agents: "Agents", apiKeys: "Connections", conversations: "Conversations", traces: "Traces", issues: "Issues", datasets: "Datasets", evolution: "Experiments", versions: "Versions", settings: "Settings" },
+    nav: { connections: "Connections", studio: "Policies", reports: "Eval CI", home: "Overview", assistant: "Policies", cases: "Evaluations", agents: "Agents", apiKeys: "Connections", conversations: "Conversations", traces: "Traces", issues: "Findings", datasets: "Datasets", evolution: "Evaluations", versions: "Releases", settings: "Settings" },
     signIn: "Continue with GitHub",
-    oauthFlowExpired: "This sign-in flow expired or started on another address. Restart it and CATENA will use the canonical callback origin.",
-    oauthUpstreamUnavailable: "GitHub temporarily timed out. Restart sign-in; CATENA does not retain the failed authorization flow.",
+    oauthFlowExpired: "This sign-in flow expired or started on another address. Restart it and OpenFlywheel will use the canonical callback origin.",
+    oauthUpstreamUnavailable: "GitHub temporarily timed out. Restart sign-in; OpenFlywheel does not retain the failed authorization flow.",
     oauthCancelled: "GitHub authorization was cancelled. You can restart sign-in at any time.",
-    landingTitle: "Find fixable patterns in real Agent runs.",
-    landingBody: "Review Codex and Claude Code evidence, then draft Skills grounded in the observed behavior.",
-    landingNote: "Your Agents run locally; CATENA keeps the analysis traceable.",
+    landingTitle: "Sentry + GitHub Actions CI for Production Agents.",
+    landingBody: "Capture causal Traces, freeze SHA-256 regression contracts, evaluate Prompt/Skill patches in isolated Harbor containers, and ship only after human review.",
+    landingNote: "Your target Agents stay in your runtime; OpenFlywheel owns evidence, isolation, and release verification.",
     homeTitle: "Your Agent state today",
     homeBody: "Investigate task failures, propose prompt or Skill changes, and review independent comparisons.",
     agentsTitle: "Agents",
@@ -219,7 +219,7 @@ export function App() {
   }, [navigate, updateJobs]);
 
   const analyzeAgent = useCallback((agentID: string) => {
-    navigate("studio", { agentID });
+    navigate("traces", { agentID });
   }, [navigate]);
 
   const selectAnalysisJob = useCallback((jobID: string) => {
@@ -462,9 +462,9 @@ function Landing({ locale, onLocale, loginURL, oauthError }: { locale: Locale; o
 
 function Brand() {
   return (
-    <a className="brand" href="/" aria-label="CATENA home">
+    <a className="brand" href="/" aria-label="OpenFlywheel home">
       <img src="/openflywheel-mark.svg" alt="" />
-      <span>CATENA</span>
+      <span>OpenFlywheel</span>
     </a>
   );
 }
@@ -600,12 +600,12 @@ function RouteView({
 
   const module = navigationModule(route);
   return <Suspense fallback={<LoadingPanel label={copy[locale].loading} />}>
-    {module === "reports" && <div className="module-subnav"><h1>Reports</h1><p className="module-description">{locale === "zh" ? "查看分析 Agent 对目标 Agent 的调查发现、改进候选和评测结果。每份报告保留分析双方与配置版本。" : "Review findings, proposed changes and evaluations. Each report identifies the analysis Agent, its configuration revision and the target Agent."}</p><nav className="module-tabs" aria-label="Reports">
-      {([["reports",locale === "zh" ? "分析发现" : "Findings"],["evolution",locale === "zh" ? "改进与评测" : "Improvements"],["versions",locale === "zh" ? "候选版本与交付" : "Versions"]] as const).map(([key,label]) => <button key={key} aria-current={(route === key || (key === "reports" && route === "issues")) ? "page" : undefined} onClick={() => onNavigate(key)}>{label}</button>)}
+    {module === "reports" && <div className="module-subnav"><h1>{locale === "zh" ? "评测 CI" : "Eval CI"}</h1><p className="module-description">{locale === "zh" ? "从证据链根因取证、SHA-256 冻结数据集，到 Harbor 隔离容器双盲对照与人工审批回滚。" : "From evidence-grounded findings and SHA-256 frozen datasets to isolated Harbor blind evaluations and human-approved releases."}</p><nav className="module-tabs" aria-label={locale === "zh" ? "评测 CI" : "Eval CI"}>
+      {([["reports", locale === "zh" ? "分析发现" : "Findings"], ["datasets", locale === "zh" ? "冻结数据集" : "Frozen Datasets"], ["evolution", locale === "zh" ? "对比评测" : "Evaluations"], ["versions", locale === "zh" ? "版本与交付" : "Releases"]] as const).map(([key, label]) => <button key={key} aria-current={(route === key || (key === "reports" && route === "issues")) ? "page" : undefined} onClick={() => onNavigate(key)}>{label}</button>)}
     </nav></div>}
     {module === "connections" && route !== "settings" && <div className="module-subnav"><nav className="module-tabs" aria-label="Connections">
-      <button aria-current={route === "connections" || route === "apiKeys" ? "page" : undefined} onClick={() => onNavigate("connections")}>{locale === "zh" ? "目标 Agent 与模型服务" : "Target Agents and model services"}</button>
-      <button aria-current={route === "traces" ? "page" : undefined} onClick={() => onNavigate("traces")}>{locale === "zh" ? "数据源运行记录" : "Source records"}</button>
+      <button aria-current={route === "connections" || route === "apiKeys" ? "page" : undefined} onClick={() => onNavigate("connections")}>{locale === "zh" ? "目标 Agent 与模型" : "Targets & Model"}</button>
+      <button aria-current={route === "studio" || route === "assistant" ? "page" : undefined} onClick={() => onNavigate("studio")}>{locale === "zh" ? "诊断策略与 Skills" : "Policies & Skills"}</button>
     </nav></div>}
     {content}
   </Suspense>;

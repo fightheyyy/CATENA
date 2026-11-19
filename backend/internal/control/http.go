@@ -208,6 +208,14 @@ func (s *HTTPServer) systemStatus(w http.ResponseWriter, r *http.Request) {
 			traceStore = "available"
 		}
 	}
+	var turnStats BrainTurnStats
+	if pg, ok := s.store.(*PostgresStore); ok {
+		turnStats = pg.brainTurnStats(r.Context())
+	}
+	harnessMode := "embedded_local"
+	if s.sandbox.Token != "" {
+		harnessMode = "managed_resident_brain"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":            "ready",
 		"auth_mode":         map[bool]string{true: "github", false: "local"}[s.auth.Enabled()],
@@ -215,6 +223,11 @@ func (s *HTTPServer) systemStatus(w http.ResponseWriter, r *http.Request) {
 		"analysis_protocol": engineTurnRequestSchema,
 		"analysis_engine":   analysisRuntime.Status,
 		"trace_store":       traceStore,
+		"harness": map[string]any{
+			"mode":           harnessMode,
+			"sandbox_policy": "lazy_turn_local_no_egress",
+			"brain_turns":    turnStats,
+		},
 	})
 }
 

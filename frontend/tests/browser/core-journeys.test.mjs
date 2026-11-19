@@ -55,14 +55,13 @@ test("Settings and Agent routes avoid unrelated endpoints; failed reads remain r
   await page.getByText("Agent query temporarily failed", { exact: true }).waitFor({ state: "hidden" });
 });
 
-test("An empty workspace starts at Connections with exactly three modules", async (t) => {
+test("An empty workspace starts at Traces with exactly three CI modules", async (t) => {
   const { page, origin, state } = await setup(t);
   state.agents = []; state.emptyTraces = true; state.jobs = false;
   await page.goto(origin);
-  await visible(page.getByRole("heading", { name: "Connections", exact: true }));
-  assert.deepEqual(await page.locator(".sidebar nav button").allTextContents(), ["Connections", "Agent Studio", "Reports"]);
-  await visible(page.getByRole("textbox", { name: "目标 Agent 名称", exact: true }));
-  assert.equal(state.requests.some(item => ["/v1/analysis-jobs", "/v1/traces"].includes(item.path)), false);
+  await visible(page.getByText("等待第一条 Trace", { exact: true }));
+  assert.deepEqual(await page.locator(".sidebar nav button").allTextContents(), ["Traces", "评测 CI", "接入与策略"]);
+  assert.equal(state.requests.some(item => ["/v1/analysis-jobs"].includes(item.path)), false);
 });
 
 test("Leaving a slow route cancels its request and permits Settings immediately", async (t) => {
@@ -118,7 +117,7 @@ test("Trace mobile detail supports direct links, failures, retry and return to t
 test("Analysis polling publishes sourced unverified artifacts and cancellation retains acknowledgement", async (t) => {
  const {page,origin,state}=await setup(t);
  await page.goto(origin+"/evolution?job=job-fixture");
- await visible(page.getByRole("heading",{name:"Reports",exact:true}));
+ await visible(page.getByRole("heading",{name:"评测 CI",exact:true}));
  await page.getByRole("button",{name:"取消任务",exact:true}).click();
  await page.getByRole("button",{name:"取消任务",exact:true}).waitFor();
  state.jobComplete=true;
@@ -200,18 +199,18 @@ test("Studio saves Skills and tool permissions, reloads them and runs the saved 
   await visible(page.locator(".report-participants").getByText("浏览器测试 Agent", { exact: true }));
 });
 
-test("Connections records and Reports preserve exact evidence and review links", async (t) => {
+test("Traces and Eval CI preserve exact evidence, datasets and review links", async (t) => {
   const { page, origin, state } = await setup(t);
   populateWorkspace(state);
-  await page.goto(origin + "/connections");
-  await page.getByRole("button", { name: "数据源运行记录", exact: true }).click();
+  await page.goto(origin + "/traces");
   await visible(page.locator(".trace-index"));
   await page.goto(origin + "/traces?agent=agent-fixture&trace=sample-trace-3");
   await visible(page.locator('.trace-detail-identity [title="sample-trace-3"]'));
-  await page.locator(".sidebar nav").getByRole("button", { name: "Reports", exact: true }).click();
-  await visible(page.getByRole("button", { name: "改进与评测", exact: true }));
-  await page.getByRole("button", { name: "改进与评测", exact: true }).click();
-  await visible(page.getByRole("heading", { name: "Reports", exact: true }));
+  await page.locator(".sidebar nav").getByRole("button", { name: "评测 CI", exact: true }).click();
+  await visible(page.getByRole("button", { name: "冻结数据集", exact: true }));
+  await visible(page.getByRole("button", { name: "对比评测", exact: true }));
+  await page.getByRole("button", { name: "对比评测", exact: true }).click();
+  await visible(page.getByRole("heading", { name: "评测 CI", exact: true }));
   await noOverflow(page);
 });
 
@@ -225,19 +224,20 @@ test("Reports retains tasks when reads fail and can retry", async (t) => {
   await page.getByRole("alert").filter({ hasText: "Output query temporarily failed" }).waitFor({ state: "hidden" });
 });
 
-test("Three mobile modules remain reachable and old assistant links open Studio", async (t) => {
+test("Three mobile modules remain reachable and old assistant links open Policies under Connections", async (t) => {
   const { page, origin } = await setup(t, { viewport: { width: 390, height: 844 } });
   await page.goto(origin);
-  await visible(page.getByRole("heading", { name: "Connections", exact: true }));
+  await visible(page.locator(".trace-index"));
   await noOverflow(page);
   const nav = await page.locator(".sidebar nav").boundingBox();
   assert.ok(nav.y >= 740 && nav.y + nav.height <= 845);
-  await page.locator(".sidebar nav").getByRole("button", { name: "Agent Studio", exact: true }).click();
-  await visible(page.getByRole("heading", { name: "Agent Studio", exact: true }));
+  await page.locator(".sidebar nav").getByRole("button", { name: "接入与策略", exact: true }).click();
+  await page.getByRole("button", { name: "诊断策略与 Skills", exact: true }).click();
+  await visible(page.getByRole("heading", { name: "诊断与飞轮策略", exact: true }));
   await noOverflow(page);
   await page.goto(origin + "/assistant?agent=agent-fixture");
-  await visible(page.getByRole("heading", { name: "Agent Studio", exact: true }));
-  assert.equal(await page.locator('.sidebar nav [aria-current="page"]').innerText(), "Agent Studio");
+  await visible(page.getByRole("heading", { name: "诊断与飞轮策略", exact: true }));
+  assert.equal(await page.locator('.sidebar nav [aria-current="page"]').innerText(), "接入与策略");
 });
 
 // UI protocol fixture only; this synthetic table is not Agent quality evidence.
