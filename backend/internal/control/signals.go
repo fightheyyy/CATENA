@@ -4,19 +4,28 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
 	maxSignalTraceScan = 200
-	maxFailingTraces   = 40
+	maxFailingTraces   = 60
+	maxSilentTraceScan = 40
+	signalFetchWorkers = 8
 )
+
+type batchTraceDetailStore interface {
+	GetTracesBatch(context.Context, string, []string) (map[string]TraceDetail, error)
+}
 
 type SignalDetector struct {
 	ID          string       `json:"id"`
@@ -101,7 +110,7 @@ type signalDetection struct {
 }
 
 var (
-	reExitCodeAttr  = regexp.MustCompile(`(?i)(?:exit_code|exit code|exit status)\s*[=:]?\s*(-?\d+)`)
+	reExitCodeAttr  = regexp.MustCompile(`(?i)(?:\\?"?(?:exit_code|process\.exit_code|exit code|exit status)\\?"?\s*[=:]\s*|exited(?:\s+with)?\s+code\s+)(-?\d+)`)
 	reUUID          = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 	reISOTimestamp  = regexp.MustCompile(`\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?`)
 	reHexSequence   = regexp.MustCompile(`\b[0-9a-fA-F]{8,}\b`)
@@ -223,7 +232,138 @@ func (s *HTTPServer) listSignals(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := buildSignalsResponse(r.Context(), s.traces, owner, summaries, agentNames, jobs, detectors, states)
+	if metaStore, ok := s.store.(signalMetadataStore); ok && s.store != nil && len(resp.Signals) > 0 {
+		if saveErr := metaStore.UpsertSignalSnapshots(r.Context(), owner, resp.Signals); saveErr != nil {
+			slog.Warn("failed to persist signal snapshots", "owner", owner, "error", saveErr)
+		}
+	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *HTTPServer) getSignal(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	signalID := strings.TrimSpace(r.PathValue("signal_id"))
+	if !safeSignalResourceID.MatchString(signalID) {
+		writeProblem(w, http.StatusBadRequest, "invalid signal_id")
+		return
+	}
+	owner := traceOwnerID(user)
+	var (
+		states map[string]SignalStateRecord
+		jobs   []AnalysisJob
+	)
+	if s.store != nil {
+		if user == nil {
+			jobs, _ = s.store.ListAnalysisJobs(r.Context(), 100)
+		} else {
+			jobs, _ = s.store.ListAnalysisJobsByOwner(r.Context(), user.ID, 100)
+		}
+		if metaStore, ok := s.store.(signalMetadataStore); ok {
+			states, _ = metaStore.ListSignalStates(r.Context(), owner)
+			if snap, err := metaStore.GetSignalSnapshot(r.Context(), owner, signalID); err == nil {
+				applySignalLifecycleAndState(&snap, jobs, states)
+				writeJSON(w, http.StatusOK, snap)
+				return
+			}
+		}
+	}
+	if s.traces == nil {
+		writeProblem(w, http.StatusNotFound, "signal not found")
+		return
+	}
+	summaries, err := s.traces.ListTraces(r.Context(), owner, maxSignalTraceScan)
+	if err != nil {
+		writeProblem(w, http.StatusServiceUnavailable, "Signal trace query failed")
+		return
+	}
+	agentNames := make(map[string]string)
+	if s.store != nil {
+		if registered, regErr := s.store.ListRegisteredAgentsByOwner(r.Context(), owner); regErr == nil {
+			for _, ag := range registered {
+				if ag.ID != "" && ag.DisplayName != "" {
+					agentNames[ag.ID] = ag.DisplayName
+				}
+			}
+		}
+	}
+	detectors := mergedSignalDetectors(r.Context(), s.store, owner)
+	resp := buildSignalsResponse(r.Context(), s.traces, owner, summaries, agentNames, jobs, detectors, states)
+	if metaStore, ok := s.store.(signalMetadataStore); ok && s.store != nil && len(resp.Signals) > 0 {
+		_ = metaStore.UpsertSignalSnapshots(r.Context(), owner, resp.Signals)
+	}
+	for _, sig := range resp.Signals {
+		if sig.ID == signalID {
+			writeJSON(w, http.StatusOK, sig)
+			return
+		}
+	}
+	writeProblem(w, http.StatusNotFound, "signal not found")
+}
+
+func fetchTraceDetails(
+	ctx context.Context,
+	traces TraceStore,
+	owner string,
+	traceIDs []string,
+) map[string]TraceDetail {
+	unique := make([]string, 0, len(traceIDs))
+	seen := make(map[string]struct{}, len(traceIDs))
+	for _, id := range traceIDs {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	out := make(map[string]TraceDetail, len(unique))
+	if len(unique) == 0 || traces == nil {
+		return out
+	}
+	if batch, ok := traces.(batchTraceDetailStore); ok {
+		res, err := batch.GetTracesBatch(ctx, owner, unique)
+		if err == nil {
+			return res
+		}
+		slog.Warn("batch trace query failed; falling back to per-trace fetch", "owner", owner, "error", err)
+	}
+
+	var (
+		mu sync.Mutex
+		wg sync.WaitGroup
+	)
+	jobsCh := make(chan string, len(unique))
+	for _, id := range unique {
+		jobsCh <- id
+	}
+	close(jobsCh)
+
+	workers := signalFetchWorkers
+	if len(unique) < workers {
+		workers = len(unique)
+	}
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for traceID := range jobsCh {
+				detail, err := traces.GetTrace(ctx, owner, traceID)
+				if err != nil {
+					continue
+				}
+				mu.Lock()
+				out[traceID] = detail
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	return out
 }
 
 func buildSignalsResponse(
@@ -239,6 +379,7 @@ func buildSignalsResponse(
 	if len(detectors) == 0 {
 		detectors = defaultSignalDetectors()
 	}
+	prep := prepareSignalDetectors(detectors)
 	detectorIndex := make(map[string]int, len(detectors))
 	for i := range detectors {
 		detectors[i].HitCount = 0
@@ -252,8 +393,36 @@ func buildSignalsResponse(
 	}
 	buckets := make(map[string]*signalBucket)
 	failingTraces := 0
-	inspected := 0
 	durations := make([]int64, 0, len(summaries))
+
+	candidateIDs := make([]string, 0, min(len(summaries), maxFailingTraces+maxSilentTraceScan))
+	candidateSet := make(map[string]struct{}, maxFailingTraces+maxSilentTraceScan)
+	failingPicked := 0
+	for _, summary := range summaries {
+		if summary.ErrorCount == 0 || failingPicked >= maxFailingTraces {
+			continue
+		}
+		if _, dup := candidateSet[summary.TraceID]; dup {
+			continue
+		}
+		candidateSet[summary.TraceID] = struct{}{}
+		candidateIDs = append(candidateIDs, summary.TraceID)
+		failingPicked++
+	}
+	silentPicked := 0
+	for _, summary := range summaries {
+		if summary.ErrorCount > 0 || silentPicked >= maxSilentTraceScan {
+			continue
+		}
+		if _, dup := candidateSet[summary.TraceID]; dup {
+			continue
+		}
+		candidateSet[summary.TraceID] = struct{}{}
+		candidateIDs = append(candidateIDs, summary.TraceID)
+		silentPicked++
+	}
+
+	detailsByID := fetchTraceDetails(ctx, traces, owner, candidateIDs)
 
 	for _, summary := range summaries {
 		if summary.DurationMS > 0 {
@@ -264,20 +433,20 @@ func buildSignalsResponse(
 				durations = append(durations, ms)
 			}
 		}
-		if summary.ErrorCount == 0 {
+		detail, hasDetail := detailsByID[summary.TraceID]
+		if !hasDetail {
+			if summary.ErrorCount > 0 {
+				failingTraces++
+			}
 			continue
 		}
-		failingTraces++
-		if inspected >= maxFailingTraces {
+		detections := detectTraceFailuresPrepared(detail, prep)
+		if summary.ErrorCount > 0 || len(detections) > 0 {
+			failingTraces++
+		}
+		if len(detections) == 0 {
 			continue
 		}
-		inspected++
-
-		detail, err := traces.GetTrace(ctx, owner, summary.TraceID)
-		if err != nil {
-			continue
-		}
-		detections := detectTraceFailures(detail, detectors)
 		agentID := firstNonEmpty(summary.AgentID, detail.Summary.AgentID, summary.ServiceName)
 		agentName := firstNonEmpty(agentNames[agentID], summary.ServiceName, agentID, "Agent")
 		ts := summary.EndTime
@@ -356,32 +525,7 @@ func buildSignalsResponse(
 		if idx, ok := detectorIndex[sig.DetectorID]; ok {
 			detectors[idx].HitCount += sig.AffectedTraces
 		}
-		var adoptedAt time.Time
-		sig.LinkedJobID, sig.LinkedJobState, sig.Stage, adoptedAt = resolveSignalLifecycle(sig.TraceIDs, jobs)
-		sig.TriageStatus = "open"
-
-		if st, hasState := states[sig.ID]; hasState {
-			sig.TriageNote = st.Note
-			sig.ResolvedAt = st.ResolvedAt
-			switch st.Status {
-			case "ignored":
-				sig.TriageStatus = "ignored"
-				sig.Stage = "ignored"
-			case "resolved":
-				if st.ResolvedAt != nil && sig.LastSeenAt.After(*st.ResolvedAt) {
-					sig.Regressed = true
-					sig.Stage = "regressed"
-					sig.TriageStatus = "open"
-				} else {
-					sig.TriageStatus = "resolved"
-					sig.Stage = "resolved"
-				}
-			}
-		}
-		if !sig.Regressed && sig.Stage == "adopted" && !adoptedAt.IsZero() && sig.LastSeenAt.After(adoptedAt) {
-			sig.Regressed = true
-			sig.Stage = "regressed"
-		}
+		applySignalLifecycleAndState(&sig, jobs, states)
 
 		sig.TrendBuckets = buildSignalTrendBuckets(bucket.timestamps, sig.FirstSeenAt, sig.LastSeenAt)
 
@@ -493,25 +637,227 @@ func buildSignalTrendBuckets(timestamps []time.Time, firstSeen, lastSeen time.Ti
 	return buckets
 }
 
-func detectTraceFailures(detail TraceDetail, detectors []SignalDetector) []signalDetection {
-	byID := make(map[string]SignalDetector, len(detectors))
-	var customDetectors []SignalDetector
+type compiledSignalDetector struct {
+	det   SignalDetector
+	regex *regexp.Regexp
+}
+
+type preparedDetectors struct {
+	byID     map[string]SignalDetector
+	customs  []compiledSignalDetector
+	retryMin int
+}
+
+func prepareSignalDetectors(detectors []SignalDetector) preparedDetectors {
+	if len(detectors) == 0 {
+		detectors = defaultSignalDetectors()
+	}
+	prep := preparedDetectors{
+		byID:     make(map[string]SignalDetector, len(detectors)),
+		retryMin: 2,
+	}
 	for _, d := range detectors {
-		byID[d.ID] = d
+		prep.byID[d.ID] = d
 		if !d.Builtin && d.Enabled {
-			customDetectors = append(customDetectors, d)
+			var re *regexp.Regexp
+			if d.Rule.OutputPattern != "" {
+				re, _ = regexp.Compile(d.Rule.OutputPattern)
+			}
+			prep.customs = append(prep.customs, compiledSignalDetector{det: d, regex: re})
 		}
 	}
+	if d, ok := prep.byID["tool_retry_loop"]; ok && d.Rule.MinRepeats >= 2 {
+		prep.retryMin = d.Rule.MinRepeats
+	}
+	return prep
+}
+
+func applySignalLifecycleAndState(sig *FailureSignal, jobs []AnalysisJob, states map[string]SignalStateRecord) {
+	var adoptedAt time.Time
+	sig.LinkedJobID, sig.LinkedJobState, sig.Stage, adoptedAt = resolveSignalLifecycle(sig.TraceIDs, jobs)
+	sig.TriageStatus = "open"
+	sig.TriageNote = ""
+	sig.ResolvedAt = nil
+	sig.Regressed = false
+
+	if st, hasState := states[sig.ID]; hasState {
+		sig.TriageNote = st.Note
+		sig.ResolvedAt = st.ResolvedAt
+		switch st.Status {
+		case "ignored":
+			sig.TriageStatus = "ignored"
+			sig.Stage = "ignored"
+		case "resolved":
+			if st.ResolvedAt != nil && sig.LastSeenAt.After(*st.ResolvedAt) {
+				sig.Regressed = true
+				sig.Stage = "regressed"
+				sig.TriageStatus = "open"
+			} else {
+				sig.TriageStatus = "resolved"
+				sig.Stage = "resolved"
+			}
+		}
+	}
+	if !sig.Regressed && sig.Stage == "adopted" && !adoptedAt.IsZero() && sig.LastSeenAt.After(adoptedAt) {
+		sig.Regressed = true
+		sig.Stage = "regressed"
+	}
+}
+
+func (s *HTTPServer) recordIngestedTraceSignals(ctx context.Context, owner string, spans []TraceSpan) {
+	if s.store == nil || len(spans) == 0 {
+		return
+	}
+	metaStore, ok := s.store.(signalMetadataStore)
+	if !ok {
+		return
+	}
+	byTrace := make(map[string][]TraceSpan)
+	for _, sp := range spans {
+		if sp.TraceID == "" {
+			continue
+		}
+		byTrace[sp.TraceID] = append(byTrace[sp.TraceID], sp)
+	}
+	if len(byTrace) == 0 {
+		return
+	}
+	detectors := mergedSignalDetectors(ctx, s.store, owner)
+	prep := prepareSignalDetectors(detectors)
+	agentNames := make(map[string]string)
+	if registered, regErr := s.store.ListRegisteredAgentsByOwner(ctx, owner); regErr == nil {
+		for _, ag := range registered {
+			if ag.ID != "" && ag.DisplayName != "" {
+				agentNames[ag.ID] = ag.DisplayName
+			}
+		}
+	}
+	states, _ := metaStore.ListSignalStates(ctx, owner)
+	var jobs []AnalysisJob
+	if owner == "local" {
+		jobs, _ = s.store.ListAnalysisJobs(ctx, 100)
+	} else {
+		jobs, _ = s.store.ListAnalysisJobsByOwner(ctx, owner, 100)
+	}
+
+	merged := make(map[string]FailureSignal)
+	for traceID, traceSpans := range byTrace {
+		summary := summarizeTrace(traceSpans, time.Now().UTC())
+		detections := detectTraceFailuresPrepared(TraceDetail{Summary: summary, Spans: traceSpans}, prep)
+		if len(detections) == 0 {
+			continue
+		}
+		agentID := firstNonEmpty(summary.AgentID, traceSpans[0].AgentID, summary.ServiceName)
+		agentName := firstNonEmpty(agentNames[agentID], firstAttributeString(traceSpans[0].ResourceAttributes, "catena.agent.name"), summary.ServiceName, agentID, "Agent")
+		ts := summary.EndTime
+		if ts.IsZero() {
+			ts = summary.StartTime
+		}
+		if ts.IsZero() {
+			ts = time.Now().UTC()
+		}
+		for _, det := range detections {
+			fp := signalFingerprint(det.Category, agentID, det.ToolName, det.ExitCode, det.Signature)
+			sig, exists := merged[fp]
+			if !exists {
+				if prev, getErr := metaStore.GetSignalSnapshot(ctx, owner, fp); getErr == nil {
+					sig = prev
+					exists = true
+				} else if !errors.Is(getErr, ErrNotFound) {
+					continue
+				}
+			}
+			if !exists {
+				sig = FailureSignal{
+					ID:                   fp,
+					Fingerprint:          fp,
+					DetectorID:           det.DetectorID,
+					Category:             det.Category,
+					Severity:             det.Severity,
+					Title:                det.Title,
+					Signature:            det.Signature,
+					AgentID:              agentID,
+					AgentName:            agentName,
+					ToolName:             det.ToolName,
+					ExitCode:             det.ExitCode,
+					OccurrenceCount:      det.Occurrences,
+					AffectedTraces:       1,
+					FirstSeenAt:          ts,
+					LastSeenAt:           ts,
+					LatestTraceID:        traceID,
+					SampleSpanID:         det.SpanID,
+					SampleInput:          det.SampleInput,
+					SampleError:          det.SampleError,
+					TraceIDs:             []string{traceID},
+					Stage:                "open",
+					TriageStatus:         "open",
+					RecommendedObjective: det.RecommendedObjective,
+				}
+			} else {
+				alreadyIncluded := false
+				for _, tid := range sig.TraceIDs {
+					if tid == traceID {
+						alreadyIncluded = true
+						break
+					}
+				}
+				if !alreadyIncluded {
+					sig.OccurrenceCount += det.Occurrences
+					sig.TraceIDs = append(sig.TraceIDs, traceID)
+					if len(sig.TraceIDs) > 50 {
+						sig.TraceIDs = sig.TraceIDs[len(sig.TraceIDs)-50:]
+					}
+					sig.AffectedTraces = max(sig.AffectedTraces+1, len(sig.TraceIDs))
+				}
+				if sig.FirstSeenAt.IsZero() || ts.Before(sig.FirstSeenAt) {
+					sig.FirstSeenAt = ts
+				}
+				if !ts.Before(sig.LastSeenAt) {
+					sig.LastSeenAt = ts
+					sig.LatestTraceID = traceID
+					if det.SpanID != "" {
+						sig.SampleSpanID = det.SpanID
+					}
+					if det.SampleInput != "" {
+						sig.SampleInput = det.SampleInput
+					}
+					if det.SampleError != "" {
+						sig.SampleError = det.SampleError
+					}
+				}
+			}
+			applySignalLifecycleAndState(&sig, jobs, states)
+			if len(sig.TrendBuckets) == 0 {
+				sig.TrendBuckets = buildSignalTrendBuckets([]time.Time{ts}, sig.FirstSeenAt, sig.LastSeenAt)
+			}
+			merged[fp] = sig
+		}
+	}
+	if len(merged) == 0 {
+		return
+	}
+	batch := make([]FailureSignal, 0, len(merged))
+	for _, sig := range merged {
+		batch = append(batch, sig)
+	}
+	if err := metaStore.UpsertSignalSnapshots(ctx, owner, batch); err != nil {
+		slog.Warn("failed to record ingested trace signals", "owner", owner, "error", err)
+	}
+}
+
+func detectTraceFailures(detail TraceDetail, detectors []SignalDetector) []signalDetection {
+	return detectTraceFailuresPrepared(detail, prepareSignalDetectors(detectors))
+}
+
+func detectTraceFailuresPrepared(detail TraceDetail, prep preparedDetectors) []signalDetection {
+	byID := prep.byID
 	isEnabled := func(id string) bool {
 		if d, ok := byID[id]; ok {
 			return d.Enabled
 		}
 		return true
 	}
-	retryMin := 2
-	if d, ok := byID["tool_retry_loop"]; ok && d.Rule.MinRepeats >= 2 {
-		retryMin = d.Rule.MinRepeats
-	}
+	retryMin := prep.retryMin
 
 	type toolFailure struct {
 		span      TraceSpan
@@ -525,19 +871,6 @@ func detectTraceFailures(detail TraceDetail, detectors []SignalDetector) []signa
 	byTool := make(map[string][]toolFailure)
 	var out []signalDetection
 
-	type compiledCustom struct {
-		det   SignalDetector
-		regex *regexp.Regexp
-	}
-	compiledCustoms := make([]compiledCustom, 0, len(customDetectors))
-	for _, cd := range customDetectors {
-		var re *regexp.Regexp
-		if cd.Rule.OutputPattern != "" {
-			re, _ = regexp.Compile(cd.Rule.OutputPattern)
-		}
-		compiledCustoms = append(compiledCustoms, compiledCustom{det: cd, regex: re})
-	}
-
 	for _, span := range detail.Spans {
 		nodeKind := strings.ToLower(firstAttributeString(span.Attributes, "catena.node.kind"))
 		toolName := firstAttributeString(span.Attributes, "tool.name", "gen_ai.tool.name", "tool.call.name", "xiaoba.tool.name")
@@ -549,9 +882,9 @@ func detectTraceFailures(detail TraceDetail, detectors []SignalDetector) []signa
 		state := strings.ToLower(firstAttributeString(span.Attributes, "catena.state"))
 		failed := span.StatusCode == 2 || nonzero || nodeKind == "unmatched_tool_result" || state == "error"
 
-		if failed && len(compiledCustoms) > 0 {
+		if len(prep.customs) > 0 {
 			combinedErr := span.StatusMessage + "\n" + span.Output
-			for _, cc := range compiledCustoms {
+			for _, cc := range prep.customs {
 				if cc.det.Rule.ToolPattern != "" &&
 					!strings.Contains(strings.ToLower(toolName+" "+span.Name), strings.ToLower(cc.det.Rule.ToolPattern)) {
 					continue
@@ -577,8 +910,8 @@ func detectTraceFailures(detail TraceDetail, detectors []SignalDetector) []signa
 					ExitCode:    exitCode,
 					Occurrences: 1,
 					SpanID:      span.SpanID,
-					SampleInput: bounded(strings.TrimSpace(span.Input), 600),
-					SampleError: bounded(strings.TrimSpace(rawErr), 1200),
+					SampleInput: boundedRunes(strings.TrimSpace(span.Input), 600),
+					SampleError: boundedRunes(strings.TrimSpace(rawErr), 1200),
 					RecommendedObjective: fmt.Sprintf(
 						"命中自定义检测规则「%s」（特征：%s），定位根因并在 Harbor 验证修复。",
 						cc.det.Name, sig,
@@ -604,7 +937,7 @@ func detectTraceFailures(detail TraceDetail, detectors []SignalDetector) []signa
 			span:      span,
 			toolName:  toolName,
 			exitCode:  exitCode,
-			errorText: bounded(strings.TrimSpace(rawErr), 1200),
+			errorText: boundedRunes(strings.TrimSpace(rawErr), 1200),
 			signature: sig,
 			unmatched: nodeKind == "unmatched_tool_result",
 		}
@@ -651,7 +984,7 @@ func detectTraceFailures(detail TraceDetail, detectors []SignalDetector) []signa
 				ExitCode:    rep.exitCode,
 				Occurrences: len(group),
 				SpanID:      rep.span.SpanID,
-				SampleInput: bounded(strings.TrimSpace(rep.span.Input), 600),
+				SampleInput: boundedRunes(strings.TrimSpace(rep.span.Input), 600),
 				SampleError: firstNonEmpty(rep.errorText, rep.signature),
 				RecommendedObjective: fmt.Sprintf(
 					"根因定位工具 %s 在单次运行中连续失败 %d 次（特征：%s），补充明确回退或防重试策略并在 Harbor 验证无回归。",
@@ -680,7 +1013,7 @@ func detectTraceFailures(detail TraceDetail, detectors []SignalDetector) []signa
 				ExitCode:    item.exitCode,
 				Occurrences: 1,
 				SpanID:      item.span.SpanID,
-				SampleInput: bounded(strings.TrimSpace(item.span.Input), 600),
+				SampleInput: boundedRunes(strings.TrimSpace(item.span.Input), 600),
 				SampleError: firstNonEmpty(item.errorText, item.signature),
 				RecommendedObjective: fmt.Sprintf(
 					"定位 %s 返回 exit_code=%s（%s）的原因，并补充前置检查或替代命令指引。",
@@ -707,7 +1040,7 @@ func detectTraceFailures(detail TraceDetail, detectors []SignalDetector) []signa
 				ToolName:    item.toolName,
 				Occurrences: 1,
 				SpanID:      item.span.SpanID,
-				SampleInput: bounded(strings.TrimSpace(item.span.Input), 600),
+				SampleInput: boundedRunes(strings.TrimSpace(item.span.Input), 600),
 				SampleError: firstNonEmpty(item.errorText, item.signature),
 				RecommendedObjective: fmt.Sprintf(
 					"分析工具 %s 执行失败原因（%s），修复参数约束或工具调用协议并在 Harbor 验证。",
@@ -762,8 +1095,8 @@ func detectTraceFailures(detail TraceDetail, detectors []SignalDetector) []signa
 			Signature:   sig,
 			Occurrences: 1,
 			SpanID:      spanID,
-			SampleInput: bounded(strings.TrimSpace(sampleInput), 600),
-			SampleError: firstNonEmpty(bounded(strings.TrimSpace(rawErr), 1200), sig),
+			SampleInput: boundedRunes(strings.TrimSpace(sampleInput), 600),
+			SampleError: firstNonEmpty(boundedRunes(strings.TrimSpace(rawErr), 1200), sig),
 			RecommendedObjective: fmt.Sprintf(
 				"调查 %s 异常终止原因（%s），定位失败阶段并固化回归验证。",
 				firstNonEmpty(spanName, "agent.turn"), sig,
@@ -779,8 +1112,15 @@ func extractSpanExitCode(span TraceSpan) string {
 		return code
 	}
 	combined := span.StatusMessage + "\n" + span.Output
-	if m := reExitCodeAttr.FindStringSubmatch(combined); len(m) == 2 {
-		return m[1]
+	if matches := reExitCodeAttr.FindAllStringSubmatch(combined, -1); len(matches) > 0 {
+		for _, m := range matches {
+			if len(m) == 2 && m[1] != "" && m[1] != "0" {
+				return m[1]
+			}
+		}
+		if len(matches[0]) == 2 {
+			return matches[0][1]
+		}
 	}
 	if strings.Contains(strings.ToLower(combined), "command not found") {
 		return "127"
@@ -807,10 +1147,7 @@ func normalizeErrorSignature(raw string) string {
 	normalized = reLineCol.ReplaceAllString(normalized, ":<n>")
 	normalized = reSpaceCollapse.ReplaceAllString(normalized, " ")
 	normalized = strings.TrimSpace(normalized)
-	if len(normalized) > 120 {
-		normalized = normalized[:120]
-	}
-	return normalized
+	return boundedRunes(normalized, 120)
 }
 
 func signalFingerprint(category, agentID, toolName, exitCode, signature string) string {

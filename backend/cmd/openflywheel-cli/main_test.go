@@ -43,6 +43,27 @@ func TestOpenFlywheelCLISignalsPullAndInit(t *testing.T) {
 					},
 				},
 			})
+		case "/v1/signals/sig-direct999":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":                    "sig-direct999",
+				"detector_id":           "nonzero_command_exit",
+				"severity":              "high",
+				"title":                 "命令工具 exec 非零退出 (exit_code=1)",
+				"signature":             "exit_code=1",
+				"agent_id":              "agent-codex",
+				"agent_name":            "Codex",
+				"tool_name":             "exec",
+				"exit_code":             "1",
+				"occurrence_count":      2,
+				"affected_traces":       1,
+				"latest_trace_id":       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				"sample_span_id":        "span-shell-02",
+				"sample_input":          "pytest -q",
+				"sample_error":          "Process exited with code 1",
+				"stage":                 "open",
+				"regressed":             false,
+				"recommended_objective": "Fix exit_code=1 in exec",
+			})
 		case "/v1/traces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"summary": map[string]any{"trace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "span_count": 2, "error_count": 1},
@@ -65,8 +86,16 @@ func TestOpenFlywheelCLISignalsPullAndInit(t *testing.T) {
 	}
 
 	out.Reset()
+	if err := run([]string{"pull", "sig-direct999", "--url", srv.URL, "--token", "test-secret"}, &out, &errBuf); err != nil {
+		t.Fatalf("direct pull command failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "# OpenFlywheel Failure Signal: sig-direct999") || !strings.Contains(out.String(), "pytest -q") {
+		t.Fatalf("unexpected direct pull markdown output:\n%s", out.String())
+	}
+
+	out.Reset()
 	if err := run([]string{"pull", "sig-1234567890ab", "--url", srv.URL, "--token", "test-secret"}, &out, &errBuf); err != nil {
-		t.Fatalf("pull command failed: %v", err)
+		t.Fatalf("pull fallback command failed: %v", err)
 	}
 	if !strings.Contains(out.String(), "# OpenFlywheel Failure Signal: sig-1234567890ab") || !strings.Contains(out.String(), "rg handleCommand .") {
 		t.Fatalf("unexpected pull markdown output:\n%s", out.String())

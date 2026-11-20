@@ -274,3 +274,86 @@ func testAgentAuthConfig() AuthConfig {
 		APITokenEncryptionKey: testGatewaySecret,
 	}).normalized()
 }
+
+func TestAgentConnectionKeyCannotAccessUserControlPlaneEndpoints(t *testing.T) {
+	runCase := func(t *testing.T, auth AuthConfig, name string) {
+		t.Helper()
+		store, user, _, agentKey := registeredAgentFixture(t, "Scoped Agent")
+		patToken := "barena_pat_control_plane_test_token"
+		now := time.Now().UTC()
+		if err := store.CreateAPIToken(context.Background(), APIToken{
+			ID:        "pat_control_plane_test",
+			TokenHash: sessionTokenHash(patToken),
+			UserID:    user.ID,
+			Name:      "CLI PAT",
+			CreatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		traces := &recordingTraceStore{}
+		handler, err := NewHTTPHandler(store, HTTPConfig{
+			Auth:      auth,
+			Traces:    traces,
+			Ingress:   traces,
+			Ingestion: DefaultTraceIngestConfig(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer handler.Close()
+
+		// 1. Agent key succeeds on OTLP ingestion.
+		body := mustProtoMarshal(t, testOTLPRequest(false))
+		ingestReq := httptest.NewRequest(http.MethodPost, "/v1/otlp/v1/traces", bytes.NewReader(body))
+		ingestReq.Header.Set("Content-Type", "application/x-protobuf")
+		ingestReq.Header.Set("Authorization", "Bearer "+agentKey)
+		ingestRec := httptest.NewRecorder()
+		handler.ServeHTTP(ingestRec, ingestReq)
+		if ingestRec.Code != http.StatusOK {
+			t.Fatalf("[%s] expected OTLP ingest 200 with agent key, got %d: %s", name, ingestRec.Code, ingestRec.Body.String())
+		}
+
+		// 2. Agent key is rejected with 403 on all user control-plane endpoints.
+		blocked := []struct {
+			method string
+			path   string
+			body   string
+		}{
+			{http.MethodGet, "/v1/traces", ""},
+			{http.MethodGet, "/v1/signals", ""},
+			{http.MethodGet, "/v1/me/llm-config", ""},
+			{http.MethodPost, "/v1/detectors", `{"name":"x","severity":"high","rule":{"exit_code":"1"}}`},
+			{http.MethodPost, "/v1/flywheels", `{}`},
+		}
+		for _, tc := range blocked {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Authorization", "Bearer "+agentKey)
+			if tc.body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("[%s] %s %s with agent key = %d, want 403 (body=%s)", name, tc.method, tc.path, rec.Code, rec.Body.String())
+			}
+		}
+
+		// 3. Personal API Token (barena_pat_*) succeeds on read endpoints.
+		for _, path := range []string{"/v1/signals", "/v1/traces"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Header.Set("Authorization", "Bearer "+patToken)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("[%s] GET %s with PAT = %d, want 200 (body=%s)", name, path, rec.Code, rec.Body.String())
+			}
+		}
+	}
+
+	t.Run("auth_enabled", func(t *testing.T) {
+		runCase(t, testAgentAuthConfig(), "auth_enabled")
+	})
+	t.Run("local_mode", func(t *testing.T) {
+		runCase(t, AuthConfig{APITokenEncryptionKey: testGatewaySecret}, "local_mode")
+	})
+}

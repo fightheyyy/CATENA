@@ -245,6 +245,16 @@ export function SignalsWorkbench({
     () => (agentID ? workspace.traces.filter((item) => item.agent_id === agentID) : workspace.traces),
     [agentID, workspace.traces],
   );
+  const fallbackInputsRef = useRef({
+    scopedTraces,
+    analysisJobs: workspace.analysisJobs,
+    agents: workspace.agents,
+  });
+  fallbackInputsRef.current = {
+    scopedTraces,
+    analysisJobs: workspace.analysisJobs,
+    agents: workspace.agents,
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -258,14 +268,15 @@ export function SignalsWorkbench({
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        setData(deriveFallbackSignals(scopedTraces, workspace.analysisJobs, workspace.agents));
+        const { scopedTraces: traces, analysisJobs, agents } = fallbackInputsRef.current;
+        setData(deriveFallbackSignals(traces, analysisJobs, agents));
         setFallbackMode(true);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [agentID, refreshVersion, reloadNonce, scopedTraces, workspace.agents, workspace.analysisJobs]);
+  }, [agentID, refreshVersion, reloadNonce]);
 
   const signals = data?.signals ?? [];
   const filtered = useMemo(

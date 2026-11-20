@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"sort"
@@ -32,6 +33,8 @@ type signalMetadataStore interface {
 	ListSignalDetectors(context.Context, string) ([]SignalDetector, error)
 	UpsertSignalDetector(context.Context, string, SignalDetector) (SignalDetector, error)
 	DeleteSignalDetector(context.Context, string, string) error
+	UpsertSignalSnapshots(context.Context, string, []FailureSignal) error
+	GetSignalSnapshot(context.Context, string, string) (FailureSignal, error)
 }
 
 var safeSignalResourceID = regexp.MustCompile(`^[a-zA-Z0-9._:-]{1,128}$`)
@@ -95,6 +98,47 @@ func (s *MemoryStore) DeleteSignalDetector(_ context.Context, ownerID, detectorI
 	}
 	delete(bucket, detectorID)
 	return nil
+}
+
+func cloneFailureSignal(sig FailureSignal) FailureSignal {
+	sig.TraceIDs = append([]string(nil), sig.TraceIDs...)
+	sig.TrendBuckets = append([]SignalTrendBucket(nil), sig.TrendBuckets...)
+	return sig
+}
+
+func (s *MemoryStore) UpsertSignalSnapshots(_ context.Context, ownerID string, signals []FailureSignal) error {
+	if len(signals) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.signalSnapshots == nil {
+		s.signalSnapshots = make(map[string]map[string]FailureSignal)
+	}
+	if s.signalSnapshots[ownerID] == nil {
+		s.signalSnapshots[ownerID] = make(map[string]FailureSignal)
+	}
+	for _, sig := range signals {
+		if sig.ID == "" {
+			continue
+		}
+		s.signalSnapshots[ownerID][sig.ID] = cloneFailureSignal(sig)
+	}
+	return nil
+}
+
+func (s *MemoryStore) GetSignalSnapshot(_ context.Context, ownerID, signalID string) (FailureSignal, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	bucket := s.signalSnapshots[ownerID]
+	if bucket == nil {
+		return FailureSignal{}, ErrNotFound
+	}
+	sig, ok := bucket[signalID]
+	if !ok {
+		return FailureSignal{}, ErrNotFound
+	}
+	return cloneFailureSignal(sig), nil
 }
 
 func (s *PostgresStore) ListSignalStates(ctx context.Context, ownerID string) (map[string]SignalStateRecord, error) {
@@ -195,6 +239,62 @@ func (s *PostgresStore) DeleteSignalDetector(ctx context.Context, ownerID, detec
 	return nil
 }
 
+func (s *PostgresStore) UpsertSignalSnapshots(ctx context.Context, ownerID string, signals []FailureSignal) error {
+	if len(signals) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO signal_snapshots(owner_id,signal_id,agent_id,payload_json,last_seen_at,updated_at)
+		VALUES($1,$2,$3,$4,$5,clock_timestamp())
+		ON CONFLICT(owner_id,signal_id) DO UPDATE SET
+			agent_id=EXCLUDED.agent_id,
+			payload_json=EXCLUDED.payload_json,
+			last_seen_at=GREATEST(signal_snapshots.last_seen_at, EXCLUDED.last_seen_at),
+			updated_at=clock_timestamp()`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, sig := range signals {
+		if sig.ID == "" {
+			continue
+		}
+		payload, marshalErr := json.Marshal(sig)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		lastSeen := sig.LastSeenAt
+		if lastSeen.IsZero() {
+			lastSeen = time.Now().UTC()
+		}
+		if _, execErr := stmt.ExecContext(ctx, ownerID, sig.ID, sig.AgentID, payload, lastSeen); execErr != nil {
+			return execErr
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *PostgresStore) GetSignalSnapshot(ctx context.Context, ownerID, signalID string) (FailureSignal, error) {
+	var raw []byte
+	err := s.db.QueryRowContext(ctx, `SELECT payload_json FROM signal_snapshots WHERE owner_id=$1 AND signal_id=$2`, ownerID, signalID).Scan(&raw)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return FailureSignal{}, ErrNotFound
+		}
+		return FailureSignal{}, err
+	}
+	var sig FailureSignal
+	if err := json.Unmarshal(raw, &sig); err != nil {
+		return FailureSignal{}, err
+	}
+	return sig, nil
+}
+
 func mergedSignalDetectors(ctx context.Context, store Store, ownerID string) []SignalDetector {
 	builtins := defaultSignalDetectors()
 	metaStore, ok := store.(signalMetadataStore)
@@ -203,6 +303,7 @@ func mergedSignalDetectors(ctx context.Context, store Store, ownerID string) []S
 	}
 	saved, err := metaStore.ListSignalDetectors(ctx, ownerID)
 	if err != nil {
+		slog.Warn("signal detectors query failed; falling back to builtins", "owner", ownerID, "error", err)
 		return builtins
 	}
 	byID := make(map[string]SignalDetector, len(saved))
@@ -445,6 +546,10 @@ func (s *HTTPServer) updateDetector(w http.ResponseWriter, r *http.Request) {
 			}
 			if rule.ToolPattern == "" && rule.ExitCode == "" && rule.OutputPattern == "" {
 				writeProblem(w, http.StatusBadRequest, "specify at least one rule condition")
+				return
+			}
+			if len(rule.ToolPattern) > 120 || len(rule.ExitCode) > 32 || len(rule.OutputPattern) > 256 {
+				writeProblem(w, http.StatusBadRequest, "rule field exceeds maximum length")
 				return
 			}
 			if rule.OutputPattern != "" {

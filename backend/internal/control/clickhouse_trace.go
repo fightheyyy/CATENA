@@ -249,62 +249,9 @@ ORDER BY start_time, span_id`, ownerID, traceID)
 	spans := make([]TraceSpan, 0)
 	var lastIngested time.Time
 	for rows.Next() {
-		var (
-			span               TraceSpan
-			kind               uint8
-			statusCode         uint8
-			attributes         string
-			resourceAttributes string
-			events             string
-			links              string
-			insertedAt         time.Time
-		)
-		if err := rows.Scan(
-			&span.AgentID,
-			&span.TraceID,
-			&span.SpanID,
-			&span.ParentSpanID,
-			&span.TraceState,
-			&span.Name,
-			&kind,
-			&span.ServiceName,
-			&span.ScopeName,
-			&span.ScopeVersion,
-			&span.ResourceSchemaURL,
-			&span.ScopeSchemaURL,
-			&span.StartTime,
-			&span.EndTime,
-			&statusCode,
-			&span.StatusMessage,
-			&attributes,
-			&resourceAttributes,
-			&events,
-			&links,
-			&span.Flags,
-			&span.DroppedAttributesCount,
-			&span.DroppedEventsCount,
-			&span.DroppedLinksCount,
-			&span.ResourceDroppedAttributes,
-			&span.Model,
-			&span.Input,
-			&span.Output,
-			&insertedAt,
-		); err != nil {
-			return TraceDetail{}, err
-		}
-		span.Kind = int32(kind)
-		span.StatusCode = int32(statusCode)
-		if err := unmarshalTraceJSON(attributes, &span.Attributes); err != nil {
-			return TraceDetail{}, err
-		}
-		if err := unmarshalTraceJSON(resourceAttributes, &span.ResourceAttributes); err != nil {
-			return TraceDetail{}, err
-		}
-		if err := unmarshalTraceJSON(events, &span.Events); err != nil {
-			return TraceDetail{}, err
-		}
-		if err := unmarshalTraceJSON(links, &span.Links); err != nil {
-			return TraceDetail{}, err
+		span, insertedAt, scanErr := scanTraceSpanRow(rows)
+		if scanErr != nil {
+			return TraceDetail{}, scanErr
 		}
 		if insertedAt.After(lastIngested) {
 			lastIngested = insertedAt
@@ -318,6 +265,139 @@ ORDER BY start_time, span_id`, ownerID, traceID)
 		return TraceDetail{}, ErrNotFound
 	}
 	return TraceDetail{Summary: summarizeTrace(spans, lastIngested), Spans: spans}, nil
+}
+
+func (s *ClickHouseTraceStore) GetTracesBatch(
+	ctx context.Context,
+	ownerID string,
+	traceIDs []string,
+) (map[string]TraceDetail, error) {
+	unique := make([]string, 0, len(traceIDs))
+	seen := make(map[string]struct{}, len(traceIDs))
+	for _, id := range traceIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	out := make(map[string]TraceDetail, len(unique))
+	if len(unique) == 0 {
+		return out, nil
+	}
+	placeholders := make([]string, len(unique))
+	args := make([]any, 0, len(unique)+1)
+	args = append(args, ownerID)
+	for i, id := range unique {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	query := fmt.Sprintf(`
+SELECT
+  agent_id, trace_id, span_id, parent_span_id, trace_state, name, kind, service_name,
+  scope_name, scope_version, resource_schema_url, scope_schema_url, start_time,
+  end_time, status_code, status_message, attributes_json,
+  resource_attributes_json, events_json, links_json, flags,
+  dropped_attributes_count, dropped_events_count, dropped_links_count,
+  resource_dropped_attributes, model, input, output, inserted_at
+FROM catena_spans FINAL
+WHERE owner_id = ? AND trace_id IN (%s)
+ORDER BY trace_id, start_time, span_id`, strings.Join(placeholders, ", "))
+	rows, err := s.query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	byTrace := make(map[string][]TraceSpan, len(unique))
+	lastIngestedByTrace := make(map[string]time.Time, len(unique))
+	for rows.Next() {
+		span, insertedAt, scanErr := scanTraceSpanRow(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		byTrace[span.TraceID] = append(byTrace[span.TraceID], span)
+		if insertedAt.After(lastIngestedByTrace[span.TraceID]) {
+			lastIngestedByTrace[span.TraceID] = insertedAt
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for traceID, spans := range byTrace {
+		if len(spans) == 0 {
+			continue
+		}
+		out[traceID] = TraceDetail{
+			Summary: summarizeTrace(spans, lastIngestedByTrace[traceID]),
+			Spans:   spans,
+		}
+	}
+	return out, nil
+}
+
+func scanTraceSpanRow(rows driver.Rows) (TraceSpan, time.Time, error) {
+	var (
+		span               TraceSpan
+		kind               uint8
+		statusCode         uint8
+		attributes         string
+		resourceAttributes string
+		events             string
+		links              string
+		insertedAt         time.Time
+	)
+	if err := rows.Scan(
+		&span.AgentID,
+		&span.TraceID,
+		&span.SpanID,
+		&span.ParentSpanID,
+		&span.TraceState,
+		&span.Name,
+		&kind,
+		&span.ServiceName,
+		&span.ScopeName,
+		&span.ScopeVersion,
+		&span.ResourceSchemaURL,
+		&span.ScopeSchemaURL,
+		&span.StartTime,
+		&span.EndTime,
+		&statusCode,
+		&span.StatusMessage,
+		&attributes,
+		&resourceAttributes,
+		&events,
+		&links,
+		&span.Flags,
+		&span.DroppedAttributesCount,
+		&span.DroppedEventsCount,
+		&span.DroppedLinksCount,
+		&span.ResourceDroppedAttributes,
+		&span.Model,
+		&span.Input,
+		&span.Output,
+		&insertedAt,
+	); err != nil {
+		return TraceSpan{}, time.Time{}, err
+	}
+	span.Kind = int32(kind)
+	span.StatusCode = int32(statusCode)
+	if err := unmarshalTraceJSON(attributes, &span.Attributes); err != nil {
+		return TraceSpan{}, time.Time{}, err
+	}
+	if err := unmarshalTraceJSON(resourceAttributes, &span.ResourceAttributes); err != nil {
+		return TraceSpan{}, time.Time{}, err
+	}
+	if err := unmarshalTraceJSON(events, &span.Events); err != nil {
+		return TraceSpan{}, time.Time{}, err
+	}
+	if err := unmarshalTraceJSON(links, &span.Links); err != nil {
+		return TraceSpan{}, time.Time{}, err
+	}
+	return span, insertedAt, nil
 }
 
 func (s *ClickHouseTraceStore) ListAgents(

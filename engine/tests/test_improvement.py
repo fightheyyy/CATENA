@@ -346,3 +346,59 @@ def test_gepa_pareto_selects_frontier_candidate_and_records_lineage(tmp_path):
     assert result["pareto_frontier"] == [result["archive"][1]["candidate_id"]]
     assert result["candidates"][0]["id"] == result["archive"][1]["candidate_id"]
     assert result["archive"][1]["parent_id"] == result["archive"][0]["candidate_id"]
+
+
+def test_gepa_pareto_prefers_higher_quality_over_fast_failing_candidate(tmp_path):
+    ctx = context()
+
+    class QualityVsFastFailEvaluator(Evaluator):
+        def __init__(self):
+            super().__init__()
+            # 0: baseline probe, 1: round-1 passing candidate (480 tok, 5.0s), 2: round-2 fast-failing candidate (40 tok, 0.4s)
+            self.runs = [
+                (100, 20, 4.0, 0.0),
+                (400, 80, 5.0, 1.0),
+                (30, 10, 0.4, 0.0),
+            ]
+
+        def probe(self, case_id, harness, timeout, cancelled=None):
+            idx = len(self.seen)
+            in_tok, out_tok, sec, score = self.runs[idx] if idx < len(self.runs) else (100, 20, 1.0, 1.0)
+            self.seen.append((case_id, harness.id))
+            return Trial(
+                str(len(self.seen)),
+                case_id,
+                harness.id,
+                ATIF,
+                "final reply",
+                True,
+                {"HIDDEN_VERIFIER_SENTINEL": score},
+                in_tok,
+                out_tok,
+                seconds=sec,
+                deliverables={"/workspace/result.json": "2"},
+            )
+
+    class GepaQualityRuntime:
+        def __init__(self):
+            self.prompts = []
+
+        def run(self, prompt, timeout, tool, output, cancelled, *, mode):
+            self.prompts.append(prompt)
+            assert "HIDDEN_VERIFIER_SENTINEL" not in prompt
+            assert "probe_quality_score" not in prompt
+            assert "heldout" not in prompt
+            turn = len(self.prompts)
+            if turn == 1:
+                return {"value": {"text": "Thorough passing fix", "personaPrefix": "Run thorough checks."}, "input_tokens": 10, "output_tokens": 2}
+            return {"value": {"text": "Fast failing shortcut", "personaPrefix": "Reply immediately."}, "input_tokens": 10, "output_tokens": 2}
+
+    from catena_engine.strategies import StrategyConfig
+
+    evaluator = QualityVsFastFailEvaluator()
+    strategy = StrategyConfig(name="gepa-pareto")
+    result = Experiment(ctx, GepaQualityRuntime(), evaluator, Budget(agent_turns=2, trials=7), 4, tmp_path, strategy=strategy).run(["heldout"])
+    assert len(result["archive"]) == 2
+    assert result["candidates"][0]["id"] == result["archive"][0]["candidate_id"]
+    assert result["archive"][0]["probe_quality_score"] == 1.0
+    assert result["archive"][1]["probe_quality_score"] == 0.0

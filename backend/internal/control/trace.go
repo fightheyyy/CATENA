@@ -195,6 +195,7 @@ func (s *HTTPServer) ingestOTLPTraces(w http.ResponseWriter, r *http.Request) {
 				detectOTLPRuntime(decoded.Spans), time.Now().UTC(),
 			)
 		}
+		s.recordIngestedTraceSignals(r.Context(), principal.User.ID, decoded.Spans)
 	}
 	response := &collectortracev1.ExportTraceServiceResponse{}
 	if decoded.Rejected > 0 {

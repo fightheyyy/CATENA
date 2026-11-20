@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -52,6 +53,7 @@ class ArchiveEntry:
     probe_seconds: float | None
     probe_tool_calls: int | None
     pareto_frontier: bool = False
+    probe_quality_score: float = 0.0
 
     def total_tokens(self) -> int:
         if self.probe_input_tokens is None and self.probe_output_tokens is None:
@@ -64,9 +66,23 @@ class ArchiveEntry:
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
+    def to_prompt_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data.pop("probe_quality_score", None)
+        return data
+
+
+def _trial_quality_score(trial: Trial) -> float:
+    if not trial.valid or not trial.rewards:
+        return 0.0
+    values = [float(v) for v in trial.rewards.values() if isinstance(v, (int, float)) and math.isfinite(float(v))]
+    if not values:
+        return 0.0
+    return sum(values) / len(values)
+
 
 def compute_pareto_frontier(entries: list[ArchiveEntry]) -> list[ArchiveEntry]:
-    """Mark entries non-dominated on (total_tokens, duration) — lower is better."""
+    """Mark entries non-dominated on (maximize quality, minimize total_tokens, minimize duration)."""
     if not entries:
         return []
     result: list[ArchiveEntry] = []
@@ -75,10 +91,15 @@ def compute_pareto_frontier(entries: list[ArchiveEntry]) -> list[ArchiveEntry]:
         for jdx, other in enumerate(entries):
             if idx == jdx:
                 continue
+            qual_ge = other.probe_quality_score >= item.probe_quality_score
             tok_le = other.total_tokens() <= item.total_tokens()
             dur_le = other.duration() <= item.duration()
-            strictly_better = other.total_tokens() < item.total_tokens() or other.duration() < item.duration()
-            if tok_le and dur_le and strictly_better:
+            strictly_better = (
+                other.probe_quality_score > item.probe_quality_score
+                or other.total_tokens() < item.total_tokens()
+                or other.duration() < item.duration()
+            )
+            if qual_ge and tok_le and dur_le and strictly_better:
                 dominated = True
                 break
         result.append(
@@ -94,6 +115,7 @@ def compute_pareto_frontier(entries: list[ArchiveEntry]) -> list[ArchiveEntry]:
                 probe_seconds=item.probe_seconds,
                 probe_tool_calls=item.probe_tool_calls,
                 pareto_frontier=not dominated,
+                probe_quality_score=item.probe_quality_score,
             )
         )
     return result
@@ -108,8 +130,8 @@ def select_best_candidate(
     annotated = compute_pareto_frontier(archive)
     if strategy.name == "gepa-pareto":
         frontier = [entry for entry in annotated if entry.pareto_frontier]
-        # Prefer the lowest-token frontier entry, breaking ties by latest round (most refined).
-        winner = min(frontier, key=lambda e: (e.total_tokens(), e.duration(), -e.round))
+        # Prefer highest train quality first, then lowest token/latency cost, breaking ties by latest round.
+        winner = min(frontier, key=lambda e: (-e.probe_quality_score, e.total_tokens(), e.duration(), -e.round))
     else:
         winner = annotated[-1]
     return candidates_by_id[winner.candidate_id], annotated
@@ -126,7 +148,7 @@ def select_parent_for_round(
     if strategy.name == "gepa-pareto":
         annotated = compute_pareto_frontier(archive)
         frontier = [entry for entry in annotated if entry.pareto_frontier]
-        chosen = min(frontier, key=lambda e: (e.total_tokens(), e.duration(), -e.round))
+        chosen = min(frontier, key=lambda e: (-e.probe_quality_score, e.total_tokens(), e.duration(), -e.round))
         return candidates_by_id[chosen.candidate_id]
     return candidates_by_id[archive[-1].candidate_id]
 
@@ -170,7 +192,7 @@ def build_round_payload(
         }
         payload["prior_train_probe_observations"] = prior_observations
         if strategy.name == "gepa-pareto":
-            payload["pareto_archive"] = [entry.to_dict() for entry in compute_pareto_frontier(archive)]
+            payload["pareto_archive"] = [entry.to_prompt_dict() for entry in compute_pareto_frontier(archive)]
     return payload
 
 
@@ -186,4 +208,5 @@ def make_archive_entry(round_index: int, cand: Candidate, probe_trial: Trial, pa
         probe_output_tokens=probe_trial.output_tokens,
         probe_seconds=probe_trial.seconds,
         probe_tool_calls=probe_trial.tool_calls,
+        probe_quality_score=_trial_quality_score(probe_trial),
     )

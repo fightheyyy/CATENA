@@ -20,8 +20,8 @@ services:
       OPENFLYWHEEL_GITHUB_REDIRECT_URL: ${OPENFLYWHEEL_GITHUB_REDIRECT_URL:-}
       OPENFLYWHEEL_DATABASE_URL: postgresql://catena_core:${OPENFLYWHEEL_CORE_DB_PASSWORD:-catena-core-local}@postgres:5432/catena_core?sslmode=disable
       OPENFLYWHEEL_CLICKHOUSE_DSN: ${OPENFLYWHEEL_CLICKHOUSE_DSN:-http://default:catena@clickhouse:8123/catena?dial_timeout=5s}
-      # Existing env files stay on historical reads until explicit cutover.
-      OPENFLYWHEEL_TRACE_BACKEND: ${OPENFLYWHEEL_TRACE_BACKEND:-legacy}
+      # Default to OTel storage; override to legacy only for historical read rollback.
+      OPENFLYWHEEL_TRACE_BACKEND: ${OPENFLYWHEEL_TRACE_BACKEND:-otel}
       OPENFLYWHEEL_COLLECTOR_URL: http://otel-gateway:4318
       NO_PROXY: localhost,127.0.0.1,otel-gateway,catena-engine,clickhouse,postgres
       no_proxy: localhost,127.0.0.1,otel-gateway,catena-engine,clickhouse,postgres

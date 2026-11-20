@@ -19,29 +19,31 @@ type cliConfig struct {
 	client  *http.Client
 }
 
+type signalItem struct {
+	ID                   string   `json:"id"`
+	DetectorID           string   `json:"detector_id"`
+	Severity             string   `json:"severity"`
+	Title                string   `json:"title"`
+	Signature            string   `json:"signature"`
+	AgentID              string   `json:"agent_id"`
+	AgentName            string   `json:"agent_name"`
+	ToolName             string   `json:"tool_name"`
+	ExitCode             string   `json:"exit_code"`
+	OccurrenceCount      int      `json:"occurrence_count"`
+	AffectedTraces       int      `json:"affected_traces"`
+	LatestTraceID        string   `json:"latest_trace_id"`
+	SampleSpanID         string   `json:"sample_span_id"`
+	SampleInput          string   `json:"sample_input"`
+	SampleError          string   `json:"sample_error"`
+	TraceIDs             []string `json:"trace_ids"`
+	Stage                string   `json:"stage"`
+	Regressed            bool     `json:"regressed"`
+	RecommendedObjective string   `json:"recommended_objective"`
+}
+
 type signalsPayload struct {
-	Available bool `json:"available"`
-	Signals   []struct {
-		ID                   string   `json:"id"`
-		DetectorID           string   `json:"detector_id"`
-		Severity             string   `json:"severity"`
-		Title                string   `json:"title"`
-		Signature            string   `json:"signature"`
-		AgentID              string   `json:"agent_id"`
-		AgentName            string   `json:"agent_name"`
-		ToolName             string   `json:"tool_name"`
-		ExitCode             string   `json:"exit_code"`
-		OccurrenceCount      int      `json:"occurrence_count"`
-		AffectedTraces       int      `json:"affected_traces"`
-		LatestTraceID        string   `json:"latest_trace_id"`
-		SampleSpanID         string   `json:"sample_span_id"`
-		SampleInput          string   `json:"sample_input"`
-		SampleError          string   `json:"sample_error"`
-		TraceIDs             []string `json:"trace_ids"`
-		Stage                string   `json:"stage"`
-		Regressed            bool     `json:"regressed"`
-		RecommendedObjective string   `json:"recommended_objective"`
-	} `json:"signals"`
+	Available bool         `json:"available"`
+	Signals   []signalItem `json:"signals"`
 }
 
 type tracePayload struct {
@@ -97,9 +99,22 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "OpenFlywheel CLI — Agent-native triage & context bridge")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  openflywheel-cli signals [--url URL] [--token TOKEN] [--agent AGENT_ID] [--json]")
-	fmt.Fprintln(w, "  openflywheel-cli pull <sig-...|trace_id> [--url URL] [--token TOKEN] [--json]")
-	fmt.Fprintln(w, "  openflywheel-cli init --url URL --token TOKEN [--agent NAME] [--shell sh|powershell]")
+	fmt.Fprintln(w, "  openflywheel-cli signals [--url URL] [--token PAT] [--agent AGENT_ID] [--json]")
+	fmt.Fprintln(w, "  openflywheel-cli pull <sig-...|trace_id> [--url URL] [--token PAT] [--json]")
+	fmt.Fprintln(w, "  openflywheel-cli init --url URL --token AGENT_KEY [--agent NAME] [--shell sh|powershell]")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "Environment:")
+	fmt.Fprintln(w, "  OPENFLYWHEEL_API_TOKEN  Personal API Token (barena_pat_*) for signals / pull")
+	fmt.Fprintln(w, "  OPENFLYWHEEL_API_KEY    Agent connection key (catena_agent_*) for OTLP init")
+}
+
+func firstNonEmptyEnv(keys ...string) string {
+	for _, key := range keys {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func defaultEnv(key, fallback string) string {
@@ -107,6 +122,16 @@ func defaultEnv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+type httpStatusError struct {
+	status int
+	path   string
+	body   string
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("GET %s failed (%d): %s", e.path, e.status, e.body)
 }
 
 func newConfig(baseURL, token string) cliConfig {
@@ -136,7 +161,11 @@ func (c cliConfig) getJSON(path string, dst any) ([]byte, error) {
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("GET %s failed (%d): %s", path, resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, &httpStatusError{
+			status: resp.StatusCode,
+			path:   path,
+			body:   strings.TrimSpace(string(body)),
+		}
 	}
 	if dst != nil {
 		if err := json.Unmarshal(body, dst); err != nil {
@@ -149,7 +178,7 @@ func (c cliConfig) getJSON(path string, dst any) ([]byte, error) {
 func runSignals(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("signals", flag.ContinueOnError)
 	baseURL := fs.String("url", defaultEnv("OPENFLYWHEEL_URL", "http://127.0.0.1:8080"), "OpenFlywheel server URL")
-	token := fs.String("token", defaultEnv("OPENFLYWHEEL_API_KEY", ""), "API Bearer token")
+	token := fs.String("token", firstNonEmptyEnv("OPENFLYWHEEL_API_TOKEN", "OPENFLYWHEEL_PAT", "OPENFLYWHEEL_API_KEY"), "Personal API Bearer token (barena_pat_*)")
 	agentID := fs.String("agent", "", "Filter by agent_id")
 	asJSON := fs.Bool("json", false, "Emit raw JSON")
 	if err := fs.Parse(args); err != nil {
@@ -184,7 +213,7 @@ func runSignals(args []string, stdout io.Writer) error {
 func runPull(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("pull", flag.ContinueOnError)
 	baseURL := fs.String("url", defaultEnv("OPENFLYWHEEL_URL", "http://127.0.0.1:8080"), "OpenFlywheel server URL")
-	token := fs.String("token", defaultEnv("OPENFLYWHEEL_API_KEY", ""), "API Bearer token")
+	token := fs.String("token", firstNonEmptyEnv("OPENFLYWHEEL_API_TOKEN", "OPENFLYWHEEL_PAT", "OPENFLYWHEEL_API_KEY"), "Personal API Bearer token (barena_pat_*)")
 	asJSON := fs.Bool("json", false, "Emit structured JSON")
 	var targetID string
 	var flagArgs []string
@@ -207,36 +236,24 @@ func runPull(args []string, stdout io.Writer) error {
 	cfg := newConfig(*baseURL, *token)
 
 	if strings.HasPrefix(targetID, "sig-") {
-		var sp signalsPayload
-		if _, err := cfg.getJSON("/v1/signals", &sp); err != nil {
-			return err
-		}
-		var found *struct {
-			ID                   string   `json:"id"`
-			DetectorID           string   `json:"detector_id"`
-			Severity             string   `json:"severity"`
-			Title                string   `json:"title"`
-			Signature            string   `json:"signature"`
-			AgentID              string   `json:"agent_id"`
-			AgentName            string   `json:"agent_name"`
-			ToolName             string   `json:"tool_name"`
-			ExitCode             string   `json:"exit_code"`
-			OccurrenceCount      int      `json:"occurrence_count"`
-			AffectedTraces       int      `json:"affected_traces"`
-			LatestTraceID        string   `json:"latest_trace_id"`
-			SampleSpanID         string   `json:"sample_span_id"`
-			SampleInput          string   `json:"sample_input"`
-			SampleError          string   `json:"sample_error"`
-			TraceIDs             []string `json:"trace_ids"`
-			Stage                string   `json:"stage"`
-			Regressed            bool     `json:"regressed"`
-			RecommendedObjective string   `json:"recommended_objective"`
-		}
-		for i := range sp.Signals {
-			if sp.Signals[i].ID == targetID {
-				found = &sp.Signals[i]
-				break
+		var found *signalItem
+		var direct signalItem
+		_, err := cfg.getJSON("/v1/signals/"+url.PathEscape(targetID), &direct)
+		if err == nil && direct.ID != "" {
+			found = &direct
+		} else if statusErr, ok := err.(*httpStatusError); ok && statusErr.status == http.StatusNotFound {
+			var sp signalsPayload
+			if listErr := func() error { _, e := cfg.getJSON("/v1/signals", &sp); return e }(); listErr != nil {
+				return listErr
 			}
+			for i := range sp.Signals {
+				if sp.Signals[i].ID == targetID {
+					found = &sp.Signals[i]
+					break
+				}
+			}
+		} else if err != nil {
+			return err
 		}
 		if found == nil {
 			return fmt.Errorf("signal %q not found", targetID)

@@ -5,12 +5,24 @@ import (
 	"encoding/json"
 )
 
-func (s *PostgresStore) beginWorkflowTurn(ctx context.Context, a *workflowAccess, profile string) (json.RawMessage, error) {
+func (s *PostgresStore) beginWorkflowTurn(ctx context.Context, a *workflowAccess, profile string, turnSeq int) (json.RawMessage, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
+	if turnSeq > 1 {
+		var active, savedProfile string
+		var checkpoint json.RawMessage
+		if err = tx.QueryRowContext(ctx, `SELECT active_job,profile,COALESCE(pending_checkpoint, checkpoint) FROM workflow_sessions
+			WHERE owner_id=$1 AND session_id=$2 FOR UPDATE`, a.owner, a.session).Scan(&active, &savedProfile, &checkpoint); err != nil {
+			return nil, err
+		}
+		if profile != savedProfile || active != a.lease.JobID {
+			return nil, ErrConflict
+		}
+		return checkpoint, tx.Commit()
+	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO workflow_sessions(owner_id,session_id,profile)
 		VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, a.owner, a.session, profile); err != nil {
 		return nil, err

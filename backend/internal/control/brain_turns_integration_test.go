@@ -268,3 +268,198 @@ func TestPostgresBrainDoesNotReplayUncertainTool(t *testing.T) {
 		t.Fatal(state, err)
 	}
 }
+
+func TestPostgresMultiRoundImproveTurnsAndModelBudget(t *testing.T) {
+	store, _ := isolatedQueuePostgres(t)
+	ctx := context.Background()
+	modelServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/responses" {
+			w.WriteHeader(404)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"status": "completed"})
+	}))
+	defer modelServer.Close()
+
+	if _, err := store.UpsertUser(ctx, User{
+		ID:          "local",
+		GitHubID:    (int64(1) << 62) - 1,
+		Login:       "local",
+		DisplayName: "Local workspace",
+		CreatedAt:   time.Now().UTC(),
+		UpdatedAt:   time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	encryptedKey, err := encryptAPIToken("test-model-api-key", analysisModelEnvelopePrefix+"local", testAnalysisEncryptionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.UpsertAnalysisModelConfig(ctx, AnalysisModelConfig{
+		OwnerUserID:     "local",
+		Provider:        "openai",
+		BaseURL:         modelServer.URL + "/v1",
+		Model:           "test-model",
+		EncryptedAPIKey: encryptedKey,
+		UpdatedAt:       time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().UTC()
+	job := AnalysisJob{
+		Schema:             analysisJobSchema,
+		ID:                 newID("improve-job"),
+		OwnerUserID:        "",
+		Pipeline:           "improve",
+		SessionID:          newID("sess"),
+		SourceKind:         AnalysisSourceTrace,
+		SourceTraceID:      "00112233445566778899aabbccddeeff",
+		IdempotencyKey:     newID("improve-key"),
+		RequestFingerprint: "improve-multiround-contract",
+		State:              AnalysisJobQueued,
+		Stages:             []AnalysisStage{{Name: "generate", State: AnalysisStageQueued}},
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	if _, created, createErr := store.CreateAnalysisJob(ctx, job); createErr != nil || !created {
+		t.Fatalf("create job: created=%v err=%v", created, createErr)
+	}
+	_, lease, err := store.ClaimAnalysisJob(ctx, "workflow-improve", 2*time.Minute, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := &HTTPServer{
+		store:   store,
+		auth:    testAnalysisAuthConfig(),
+		sandbox: SandboxConfig{URL: "http://127.0.0.1:18788", Gateway: "http://127.0.0.1:18788", Token: testGatewaySecret},
+		jobs:    &analysisWorker{config: AnalysisWorkerConfig{LeaseTTL: 2 * time.Minute}},
+	}
+	capToken, closeWorkflow, err := s.openWorkflow(ctx, lease, "local", "improve", job.SessionID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeWorkflow()
+
+	runImproveRound := func(round int, verifyBudget bool) {
+		t.Helper()
+		turnDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			turnBody, _ := json.Marshal(map[string]any{
+				"prompt":          fmt.Sprintf("Round %d optimization prompt", round),
+				"callback":        "",
+				"timeout_seconds": 30,
+				"profile":         "dsh-optimize",
+			})
+			req := httptest.NewRequest(http.MethodPost, "/internal/harness/turn", bytes.NewReader(turnBody))
+			req.Header.Set("Authorization", "Bearer "+capToken)
+			rec := httptest.NewRecorder()
+			s.startWorkflowTurn(rec, req)
+			turnDone <- rec
+		}()
+
+		var claimResp struct {
+			Lease   brainLease     `json:"lease"`
+			Request map[string]any `json:"request"`
+		}
+		for deadline := time.Now().Add(5 * time.Second); ; {
+			claimReq := httptest.NewRequest(http.MethodPost, "/internal/brain/claim", strings.NewReader(`{"worker_id":"worker-mr"}`))
+			claimReq.Header.Set("Authorization", "Bearer "+testGatewaySecret)
+			claimRec := httptest.NewRecorder()
+			s.claimBrainTurn(claimRec, claimReq)
+			if claimRec.Code == http.StatusOK {
+				if err := json.Unmarshal(claimRec.Body.Bytes(), &claimResp); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("round %d claim timed out (last status=%d)", round, claimRec.Code)
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+
+		wantTurnID := job.ID
+		if round > 1 {
+			wantTurnID = fmt.Sprintf("%s:r%d", job.ID, round)
+		}
+		if claimResp.Lease.Turn != wantTurnID {
+			t.Fatalf("round %d turn_id = %q, want %q", round, claimResp.Lease.Turn, wantTurnID)
+		}
+		if round > 1 {
+			cpRaw, _ := json.Marshal(claimResp.Request["checkpoint"])
+			if !strings.Contains(string(cpRaw), fmt.Sprintf("round-%d-marker", round-1)) {
+				t.Fatalf("round %d did not receive round %d pending checkpoint: %s", round, round-1, string(cpRaw))
+			}
+		}
+
+		brainToken, _ := claimResp.Request["token"].(string)
+		if verifyBudget {
+			for i := 1; i <= maxWorkflowModelRequests+1; i++ {
+				mReq := httptest.NewRequest(http.MethodPost, "/internal/harness/model/responses", strings.NewReader(`{"model":"test-model"}`))
+				mReq.Header.Set("Authorization", "Bearer "+brainToken)
+				mRec := httptest.NewRecorder()
+				s.workflowModel(mRec, mReq)
+				if i <= maxWorkflowModelRequests && mRec.Code != http.StatusOK {
+					t.Fatalf("model call %d/%d failed: status=%d body=%s", i, maxWorkflowModelRequests, mRec.Code, mRec.Body.String())
+				}
+				if i == maxWorkflowModelRequests+1 && mRec.Code != http.StatusTooManyRequests {
+					t.Fatalf("model call %d expected 429 budget exhausted, got %d: %s", i, mRec.Code, mRec.Body.String())
+				}
+			}
+		}
+
+		completePayload, _ := json.Marshal(map[string]any{
+			"lease": claimResp.Lease,
+			"result": map[string]any{
+				"value":         map[string]any{"text": fmt.Sprintf("round-%d", round), "personaPrefix": "Updated"},
+				"input_tokens":  10,
+				"output_tokens": 5,
+				"checkpoint": map[string]string{
+					"Format": "dsh-jsonl.v1",
+					"Path":   "/tmp/session.jsonl",
+					"Data":   fmt.Sprintf("round-%d-marker", round),
+				},
+			},
+		})
+		compReq := httptest.NewRequest(http.MethodPost, "/internal/brain/complete", bytes.NewReader(completePayload))
+		compReq.Header.Set("Authorization", "Bearer "+testGatewaySecret)
+		compRec := httptest.NewRecorder()
+		s.completeBrainTurn(compRec, compReq)
+		if compRec.Code != http.StatusNoContent {
+			t.Fatalf("round %d completeBrainTurn status=%d body=%s", round, compRec.Code, compRec.Body.String())
+		}
+
+		turnRec := <-turnDone
+		if turnRec.Code != http.StatusOK {
+			t.Fatalf("round %d startWorkflowTurn status=%d body=%s", round, turnRec.Code, turnRec.Body.String())
+		}
+	}
+
+	// Sequential rounds 1..4 succeed; round 2 verifies persisted 64-request budget across restoreBrainAccess.
+	runImproveRound(1, false)
+	runImproveRound(2, true)
+	runImproveRound(3, false)
+	runImproveRound(4, false)
+
+	// 5th turn exceeds maxImproveWorkflowTurns (4) and is rejected with 409.
+	overBody, _ := json.Marshal(map[string]any{
+		"prompt":          "Round 5 should be rejected",
+		"callback":        "",
+		"timeout_seconds": 30,
+		"profile":         "dsh-optimize",
+	})
+	overReq := httptest.NewRequest(http.MethodPost, "/internal/harness/turn", bytes.NewReader(overBody))
+	overReq.Header.Set("Authorization", "Bearer "+capToken)
+	overRec := httptest.NewRecorder()
+	s.startWorkflowTurn(overRec, overReq)
+	if overRec.Code != http.StatusConflict {
+		t.Fatalf("round 5 expected 409 conflict, got %d: %s", overRec.Code, overRec.Body.String())
+	}
+
+	var turnCount int
+	if err = store.db.QueryRowContext(ctx, `SELECT count(*) FROM brain_turns WHERE job_id=$1`, job.ID).Scan(&turnCount); err != nil || turnCount != 4 {
+		t.Fatalf("expected 4 distinct brain_turns rows for job_id=%s, got %d (err=%v)", job.ID, turnCount, err)
+	}
+}

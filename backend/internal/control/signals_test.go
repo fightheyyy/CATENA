@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 type signalStubTraceStore struct {
@@ -378,5 +380,147 @@ func TestDetectorsCRUDAndPostReleaseRegressionTracking(t *testing.T) {
 	server.deleteDetector(delRec, delReq)
 	if delRec.Code != http.StatusNoContent {
 		t.Fatalf("deleteDetector status=%d body=%s", delRec.Code, delRec.Body.String())
+	}
+}
+
+func TestSignalsDetectSilentNonzeroExitCustomRegexUTF8AndGetSnapshot(t *testing.T) {
+	now := time.Now().UTC()
+	chineseErr := strings.Repeat("中文错误信息边界测试", 12) + " fatal failure"
+	traceStore := &signalStubTraceStore{
+		summaries: []TraceSummary{
+			// ErrorCount == 0, but spans carry silent failures: Antigravity "Command exited with code 1",
+			// Codex JSON "\"exit_code\":1", and a silent hallucination caught by custom regex.
+			{
+				AgentID:     "agent-ag",
+				TraceID:     "10000000000000000000000000000001",
+				RootName:    "agent.turn",
+				ServiceName: "Antigravity",
+				StartTime:   now,
+				EndTime:     now,
+				DurationMS:  700,
+				SpanCount:   3,
+				ErrorCount:  0,
+			},
+			{
+				AgentID:     "agent-codex",
+				TraceID:     "20000000000000000000000000000002",
+				RootName:    "agent.turn",
+				ServiceName: "Codex",
+				StartTime:   now,
+				EndTime:     now,
+				DurationMS:  800,
+				SpanCount:   2,
+				ErrorCount:  0,
+			},
+		},
+		details: map[string]TraceDetail{
+			"10000000000000000000000000000001": {
+				Spans: []TraceSpan{
+					{
+						TraceID:    "10000000000000000000000000000001",
+						SpanID:     "sp-ag-1",
+						Name:       "tool.run_command",
+						StatusCode: 0, // OTel Unset (silent status!)
+						Input:      "go test ./...",
+						Output:     "Command exited with code 1\n" + chineseErr,
+						Attributes: map[string]any{"catena.node.kind": "tool", "tool.name": "run_command"},
+					},
+					{
+						TraceID:    "10000000000000000000000000000001",
+						SpanID:     "sp-ag-2",
+						Name:       "model.plan",
+						StatusCode: 1, // OTel OK (silent failure!)
+						Output:     "SILENT_HALLUCINATION_MARKER: invented missing endpoint",
+						Attributes: map[string]any{"catena.node.kind": "model"},
+					},
+				},
+			},
+			"20000000000000000000000000000002": {
+				Spans: []TraceSpan{
+					{
+						TraceID:    "20000000000000000000000000000002",
+						SpanID:     "sp-codex-1",
+						Name:       "agent.tool.call exec",
+						StatusCode: 1, // tap/codex emits OK even on exit_code=1
+						Input:      `exec_command({"cmd":"ls /missing"})`,
+						Output:     `[{"type":"input_text","text":"Script completed\nOutput:\n"},{"type":"input_text","text":"{\"chunk_id\":\"6ff51c\",\"exit_code\":1,\"output\":\"No such file\"}"}]`,
+						Attributes: map[string]any{"catena.node.kind": "tool", "gen_ai.tool.name": "exec"},
+					},
+				},
+			},
+		},
+	}
+
+	memStore := NewMemoryStore()
+	server := &HTTPServer{store: memStore, traces: traceStore}
+
+	// Create custom regex detector targeting StatusCode==1 silent hallucination.
+	createRec := httptest.NewRecorder()
+	server.createDetector(createRec, httptest.NewRequest(http.MethodPost, "/v1/detectors",
+		strings.NewReader(`{"name":"Silent Hallucination","severity":"critical","rule":{"output_pattern":"SILENT_HALLUCINATION_MARKER"}}`)))
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("createDetector status=%d body=%s", createRec.Code, createRec.Body.String())
+	}
+	var customDet SignalDetector
+	_ = json.Unmarshal(createRec.Body.Bytes(), &customDet)
+
+	// updateDetector must enforce rule field length limits too.
+	badUpdReq := httptest.NewRequest(http.MethodPut, "/v1/detectors/"+customDet.ID,
+		strings.NewReader(`{"rule":{"output_pattern":"`+strings.Repeat("a", 260)+`"}}`))
+	badUpdReq.SetPathValue("detector_id", customDet.ID)
+	badUpdRec := httptest.NewRecorder()
+	server.updateDetector(badUpdRec, badUpdReq)
+	if badUpdRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for oversized output_pattern in updateDetector, got %d", badUpdRec.Code)
+	}
+
+	// GET /v1/signals detects all 3 silent failures despite ErrorCount==0.
+	sigRec := httptest.NewRecorder()
+	server.listSignals(sigRec, httptest.NewRequest(http.MethodGet, "/v1/signals", nil))
+	if sigRec.Code != http.StatusOK {
+		t.Fatalf("listSignals status=%d body=%s", sigRec.Code, sigRec.Body.String())
+	}
+	var resp SignalsResponse
+	if err := json.Unmarshal(sigRec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Summary.FailingTraces != 2 || len(resp.Signals) != 3 {
+		t.Fatalf("expected 2 silent failing traces and 3 signals, got summary=%+v signals=%+v", resp.Summary, resp.Signals)
+	}
+
+	// Check UTF-8 validity on Chinese signature and confirm Codex exit_code=1 & custom detector fired.
+	foundCustom := false
+	foundCodexExit := false
+	var targetSigID string
+	for _, sig := range resp.Signals {
+		if !utf8.ValidString(sig.Signature) {
+			t.Fatalf("invalid UTF-8 in normalized signature: %q", sig.Signature)
+		}
+		if sig.DetectorID == customDet.ID {
+			foundCustom = true
+			targetSigID = sig.ID
+		}
+		if sig.AgentID == "agent-codex" && sig.DetectorID == "nonzero_command_exit" && sig.ExitCode == "1" {
+			foundCodexExit = true
+		}
+	}
+	if !foundCustom || !foundCodexExit {
+		t.Fatalf("missing expected silent detections: custom=%v codexExit=%v signals=%+v", foundCustom, foundCodexExit, resp.Signals)
+	}
+
+	// Even after traces age out of traceStore, GET /v1/signals/{id} resolves from persisted signal_snapshots.
+	traceStore.summaries = nil
+	traceStore.details = map[string]TraceDetail{}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/v1/signals/"+targetSigID, nil)
+	getReq.SetPathValue("signal_id", targetSigID)
+	getRec := httptest.NewRecorder()
+	server.getSignal(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("getSignal from snapshot status=%d body=%s", getRec.Code, getRec.Body.String())
+	}
+	var got FailureSignal
+	if err := json.Unmarshal(getRec.Body.Bytes(), &got); err != nil || got.ID != targetSigID {
+		t.Fatalf("unexpected getSignal payload: %+v err=%v", got, err)
 	}
 }

@@ -237,18 +237,41 @@ func (s *HTTPServer) beginBrainTool(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
+func (s *PostgresStore) consumeBrainModelRequest(ctx context.Context, l brainLease, maxRequests int) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE brain_turns b
+		SET model_requests = b.model_requests + 1, updated_at = clock_timestamp()
+		FROM spiral_evolution_jobs j
+		WHERE b.turn_id=$1 AND b.worker_id=$2 AND b.fence=$3
+		  AND b.state='running' AND b.lease_until>clock_timestamp()
+		  AND b.model_requests < $4
+		  AND j.job_id=b.job_id AND j.fencing_token=b.job_fence
+		  AND j.state='running' AND NOT j.cancel_requested AND j.lease_until>clock_timestamp()`,
+		l.Turn, l.Worker, l.Fence, maxRequests)
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		return true, nil
+	}
+	if !s.liveBrainLease(ctx, l) {
+		return false, ErrLeaseLost
+	}
+	return false, nil
+}
+
 func (s *HTTPServer) restoreBrainAccess(ctx context.Context, store *PostgresStore, hash string) (*sandboxTurnAccess, bool) {
 	var access sandboxTurnAccess
 	var parent workflowAccess
 	var lease brainLease
+	var jobID string
 	var raw []byte
-	err := store.db.QueryRowContext(ctx, `SELECT b.turn_id,b.worker_id,b.fence,b.owner_id,b.session_id,
+	err := store.db.QueryRowContext(ctx, `SELECT b.turn_id,b.job_id,b.worker_id,b.fence,b.owner_id,b.session_id,
         j.worker_id,j.fencing_token,b.input
         FROM brain_turns b JOIN spiral_evolution_jobs j ON j.job_id=b.job_id
         WHERE b.capability_hash=$1 AND b.state='running' AND b.lease_until>clock_timestamp()
         AND j.fencing_token=b.job_fence AND j.state='running'
         AND NOT j.cancel_requested AND j.lease_until>clock_timestamp()`, hash).Scan(
-		&lease.Turn, &lease.Worker, &lease.Fence, &parent.owner, &parent.session,
+		&lease.Turn, &jobID, &lease.Worker, &lease.Fence, &parent.owner, &parent.session,
 		&parent.lease.WorkerID, &parent.lease.Fence, &raw)
 	if err != nil {
 		return nil, false
@@ -270,7 +293,7 @@ func (s *HTTPServer) restoreBrainAccess(ctx context.Context, store *PostgresStor
 		return nil, false
 	}
 	parent.definition = input.Definition
-	parent.lease.JobID = lease.Turn
+	parent.lease.JobID = jobID
 	parent.ctx = context.Background()
 	access.workflowAccess = &parent
 	access.ctx = context.Background()

@@ -333,7 +333,7 @@ func (s *HTTPServer) currentUser(r *http.Request) (User, error) {
 	if !s.auth.Enabled() {
 		return User{}, ErrNotFound
 	}
-	if token, ok := bearerAPIToken(r); ok {
+	if token, ok := bearerUserPAT(r); ok {
 		return s.store.GetUserByAPITokenHash(
 			r.Context(),
 			sessionTokenHash(token),
@@ -363,6 +363,10 @@ func (s *HTTPServer) requireUser(w http.ResponseWriter, r *http.Request) (*User,
 	}
 	if platformUser, handled, ok := s.requirePlatformGatewayUser(w, r); handled {
 		return platformUser, ok
+	}
+	if tok, ok := rawBearerToken(r); ok && strings.HasPrefix(tok, "catena_agent_") {
+		writeProblem(w, http.StatusForbidden, "Agent connection keys are scoped to telemetry ingestion; use a personal API token")
+		return nil, false
 	}
 	if !s.auth.Enabled() {
 		return nil, true
@@ -482,6 +486,10 @@ func (s *HTTPServer) requireSessionUser(
 	w http.ResponseWriter,
 	r *http.Request,
 ) (*User, bool) {
+	if tok, ok := rawBearerToken(r); ok && strings.HasPrefix(tok, "catena_agent_") {
+		writeProblem(w, http.StatusForbidden, "Agent connection keys are scoped to telemetry ingestion; use a session or personal API token")
+		return nil, false
+	}
 	if !s.auth.Enabled() {
 		now := time.Now().UTC()
 		user, err := s.store.UpsertUser(r.Context(), User{
@@ -588,15 +596,29 @@ func (s *HTTPServer) requireIngestUser(
 	return s.requireAPITokenUser(w, r)
 }
 
-func bearerAPIToken(r *http.Request) (string, bool) {
+func rawBearerToken(r *http.Request) (string, bool) {
 	header := strings.TrimSpace(r.Header.Get("Authorization"))
 	if !strings.HasPrefix(header, "Bearer ") {
 		return "", false
 	}
 	token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
-	if (!strings.HasPrefix(token, "barena_pat_") && !strings.HasPrefix(token, "catena_agent_")) ||
-		len(token) > 256 ||
-		strings.ContainsAny(token, " \t\r\n") {
+	if token == "" || len(token) > 256 || strings.ContainsAny(token, " \t\r\n") {
+		return "", false
+	}
+	return token, true
+}
+
+func bearerUserPAT(r *http.Request) (string, bool) {
+	token, ok := rawBearerToken(r)
+	if !ok || !strings.HasPrefix(token, "barena_pat_") {
+		return "", false
+	}
+	return token, true
+}
+
+func bearerAPIToken(r *http.Request) (string, bool) {
+	token, ok := rawBearerToken(r)
+	if !ok || (!strings.HasPrefix(token, "barena_pat_") && !strings.HasPrefix(token, "catena_agent_")) {
 		return "", false
 	}
 	return token, true

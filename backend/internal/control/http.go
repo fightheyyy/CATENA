@@ -134,6 +134,7 @@ func NewHTTPHandler(store Store, config HTTPConfig) (*ControlHandler, error) {
 	mux.HandleFunc("GET /v1/agents/{agent_id}/traces", server.listAgentTraces)
 	mux.HandleFunc("GET /v1/traces", server.listTraces)
 	mux.HandleFunc("GET /v1/signals", server.listSignals)
+	mux.HandleFunc("GET /v1/signals/{signal_id}", server.getSignal)
 	mux.HandleFunc("POST /v1/signals/{signal_id}/status", server.updateSignalStatus)
 	mux.HandleFunc("GET /v1/detectors", server.listDetectors)
 	mux.HandleFunc("POST /v1/detectors", server.createDetector)

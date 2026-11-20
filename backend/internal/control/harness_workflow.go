@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -12,6 +13,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+)
+
+const (
+	maxImproveWorkflowTurns  = 4
+	maxWorkflowModelRequests = 64
 )
 
 type SandboxConfig struct {
@@ -47,7 +53,8 @@ type workflowAccess struct {
 	owner, kind       string
 	session, previous string
 	mu                sync.Mutex
-	started           bool
+	inFlight          bool
+	turnSeq           int
 	definition        json.RawMessage
 }
 
@@ -146,14 +153,30 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	maxTurns := 1
+	if access.kind == "improve" {
+		maxTurns = maxImproveWorkflowTurns
+	}
 	access.mu.Lock()
-	if access.started {
+	if access.inFlight {
 		access.mu.Unlock()
-		writeProblem(w, 409, "workflow turn already started")
+		writeProblem(w, 409, "workflow turn already in flight")
 		return
 	}
-	access.started = true
+	if access.turnSeq >= maxTurns {
+		access.mu.Unlock()
+		writeProblem(w, 409, "workflow turn limit reached")
+		return
+	}
+	access.inFlight = true
+	access.turnSeq++
+	seq := access.turnSeq
 	access.mu.Unlock()
+	defer func() {
+		access.mu.Lock()
+		access.inFlight = false
+		access.mu.Unlock()
+	}()
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(turn.Timeout+110)*time.Second)
 	defer cancel()
 	stop := context.AfterFunc(access.ctx, cancel)
@@ -175,7 +198,7 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, 503, "Workflow sessions require PostgreSQL")
 			return
 		}
-		checkpoint, checkpointErr := store.beginWorkflowTurn(ctx, access, turn.Profile)
+		checkpoint, checkpointErr := store.beginWorkflowTurn(ctx, access, turn.Profile, seq)
 		if checkpointErr != nil {
 			writeProblem(w, 409, "Session is busy, stale or unavailable")
 			return
@@ -212,6 +235,9 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 	}
 	delete(input, "token")
 	turnID := access.lease.JobID
+	if seq > 1 {
+		turnID = fmt.Sprintf("%s:r%d", access.lease.JobID, seq)
+	}
 	clearInput, _ := json.Marshal(input)
 	sealedInput, sealErr := encryptAPIToken(string(clearInput), "turn:"+turnID+":"+access.owner, s.auth.APITokenEncryptionKey)
 	if sealErr != nil {
@@ -220,11 +246,12 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, _ := json.Marshal(sealedInput)
 	_, err = store.db.ExecContext(ctx, `INSERT INTO brain_turns(turn_id,owner_id,session_id,job_id,job_fence,input)
-		VALUES($1,$2,$3,$1,$4,$5)
-		ON CONFLICT(turn_id) DO UPDATE SET job_fence=$4,input=$5,state='queued',
-			worker_id='',lease_until=NULL,fence=brain_turns.fence+1,result=NULL
-		WHERE brain_turns.job_fence<>$4 AND NOT brain_turns.unsafe_started`,
-		turnID, access.owner, access.session, access.lease.Fence, raw)
+		VALUES($1,$2,$3,$4,$5,$6)
+		ON CONFLICT(turn_id) DO UPDATE SET job_fence=$5,input=$6,state='queued',
+			worker_id='',lease_until=NULL,fence=brain_turns.fence+1,result=NULL,
+			capability_hash='',model_requests=0
+		WHERE brain_turns.job_fence<>$5 AND NOT brain_turns.unsafe_started`,
+		turnID, access.owner, access.session, access.lease.JobID, access.lease.Fence, raw)
 	if err != nil {
 		writeProblem(w, 409, "Session turn unavailable")
 		return
@@ -369,13 +396,34 @@ func (s *HTTPServer) workflowModel(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 400, "model must match owner configuration")
 		return
 	}
-	access.mu.Lock()
-	access.requests++
-	exhausted := access.requests > 64
-	access.mu.Unlock()
-	if exhausted {
-		writeProblem(w, 429, "workflow model budget exhausted")
-		return
+	if access.brain != nil {
+		pgStore, ok := s.store.(*PostgresStore)
+		if !ok {
+			writeProblem(w, 503, "model budget unavailable")
+			return
+		}
+		allowed, budgetErr := pgStore.consumeBrainModelRequest(r.Context(), *access.brain, maxWorkflowModelRequests)
+		if errors.Is(budgetErr, ErrLeaseLost) {
+			writeProblem(w, 403, "workflow model capability required")
+			return
+		}
+		if budgetErr != nil {
+			writeProblem(w, 503, "model budget unavailable")
+			return
+		}
+		if !allowed {
+			writeProblem(w, 429, "workflow model budget exhausted")
+			return
+		}
+	} else {
+		access.mu.Lock()
+		access.requests++
+		exhausted := access.requests > maxWorkflowModelRequests
+		access.mu.Unlock()
+		if exhausted {
+			writeProblem(w, 429, "workflow model budget exhausted")
+			return
+		}
 	}
 	if n, ok := body["max_output_tokens"].(float64); !ok || n > 16384 {
 		body["max_output_tokens"] = 16384

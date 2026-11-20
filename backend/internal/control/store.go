@@ -69,6 +69,7 @@ type MemoryStore struct {
 	analysisModelConfigs map[string]AnalysisModelConfig
 	signalStates         map[string]map[string]SignalStateRecord
 	signalDetectors      map[string]map[string]SignalDetector
+	signalSnapshots      map[string]map[string]FailureSignal
 }
 
 func NewMemoryStore() *MemoryStore {
@@ -84,6 +85,7 @@ func NewMemoryStore() *MemoryStore {
 		analysisModelConfigs: make(map[string]AnalysisModelConfig),
 		signalStates:         make(map[string]map[string]SignalStateRecord),
 		signalDetectors:      make(map[string]map[string]SignalDetector),
+		signalSnapshots:      make(map[string]map[string]FailureSignal),
 	}
 }
 
