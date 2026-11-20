@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildBaselineMap,
+  buildCliApplyCommand,
+  buildCliEvolveCommand,
   buildCliPullCommand,
+  buildCliRollbackCommand,
   buildCodingAgentPrompt,
+  defaultBaselineForHarness,
   deriveFallbackSignals,
   filterSignals,
+  inferTargetHarness,
   signalStageMeta,
 } from "../src/signals.ts";
 
@@ -147,4 +153,28 @@ test("filterSignals, signalStageMeta, and Coding Agent bridge helpers work clean
   const prompt = buildCodingAgentPrompt(sample[0], "http://127.0.0.1:8080");
   assert.ok(prompt.includes("REGRESSED AFTER RELEASE"));
   assert.ok(prompt.includes("rg handleCommand ."));
+});
+
+test("multi-harness baseline builders, harness inference, and CLI evolve/apply/rollback helpers", () => {
+  assert.equal(inferTargetHarness({ runtime_kind: "claude_code", display_name: "Claude", agent_id: "c1" }), "claude-code");
+  assert.equal(inferTargetHarness({ runtime_kind: "codex", display_name: "Codex", agent_id: "x1" }), "codex");
+  assert.equal(inferTargetHarness({ runtime_kind: "dsh", display_name: "DSH", agent_id: "d1" }), "dsh");
+  assert.equal(inferTargetHarness(undefined), "codex");
+
+  assert.equal(defaultBaselineForHarness("codex").filePath, "AGENTS.md");
+  assert.equal(defaultBaselineForHarness("claude-code").filePath, "CLAUDE.md");
+  assert.equal(defaultBaselineForHarness("dsh").filePath, "dsh-system-prompt.json");
+
+  assert.deepEqual(buildBaselineMap("codex", "# rules"), { "AGENTS.md": "# rules" });
+  assert.deepEqual(buildBaselineMap("claude-code", "# claude"), { "CLAUDE.md": "# claude" });
+  assert.deepEqual(buildBaselineMap("dsh", "Be helpful."), {
+    "dsh-system-prompt.json": JSON.stringify({ personaPrefix: "Be helpful." }),
+  });
+  assert.deepEqual(buildBaselineMap("dsh", '{"personaPrefix":"Already JSON"}'), {
+    "dsh-system-prompt.json": JSON.stringify({ personaPrefix: "Already JSON" }),
+  });
+
+  assert.equal(buildCliEvolveCommand("sig-1"), "openflywheel-cli evolve sig-1 --yes --wait");
+  assert.equal(buildCliApplyCommand("job-9"), "openflywheel-cli apply job-9 --adopt");
+  assert.equal(buildCliRollbackCommand("job-9"), "openflywheel-cli rollback job-9");
 });

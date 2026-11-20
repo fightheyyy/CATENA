@@ -59,6 +59,10 @@ class DSHAgent(BaseAgent):
         usage = reply["usage"] or {}
         context.n_input_tokens = usage.get("inputTokens")
         context.n_output_tokens = usage.get("outputTokens")
+        with tempfile.TemporaryDirectory() as temp:
+            answer = Path(temp) / "answer.txt"
+            answer.write_text(reply["text"], encoding="utf-8")
+            await environment.upload_file(answer, "/tmp/openflywheel-answer.txt")
         trajectory = Trajectory.model_validate({
             "session_id": self.session_id,
             "agent": {"name": self.name(), "version": self.version(), "model_name": self.model_name},

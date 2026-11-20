@@ -55,7 +55,7 @@ export type HumanReview = { artifact_id: string; decision: "adopt" | "reject"; r
 export type AnalysisJob = {
  agent_definition?: StudioAgent;
  session_id?: string; previous_job_id?: string;
- reviews?: HumanReview[]; checkpoint?: unknown; deliveries?: { artifact_id: string; version: string; version_id: string; exported_at: string; recorded_by: string }[];
+ reviews?: HumanReview[]; checkpoint?: unknown; deliveries?: { artifact_id: string; version: string; version_id: string; harness?: string; exported_at: string; recorded_by: string }[];
  schema?: string; job_id: string; analysis_job_id?: string; pipeline?: string; adapter?: string; artifacts: Artifact[];
  state: string; attempt?: number; next_attempt_at?: string; cancel_requested?: boolean; error?: string;
  source_kind?: string; source_trace_id?: string; source_trace_ids: string[]; source_agent_id?: string; source_conversation_id?: string;
@@ -288,4 +288,57 @@ export type SignalsResponse = {
   signals: FailureSignal[];
   detectors: SignalDetector[];
   summary: SignalsSummary;
+};
+
+export type TargetHarness = "codex" | "claude-code" | "dsh";
+
+export type CaseDraft = {
+  case_id: string;
+  harness: TargetHarness;
+  role: "train" | "validation";
+  source_signal_id: string;
+  title: string;
+  instruction_md: string;
+  dockerfile: string;
+  task_toml: string;
+  test_sh: string;
+  verifier_summary: string;
+};
+
+export type SignalCaseDraftResponse = {
+  signal_id: string;
+  harness: TargetHarness;
+  train: CaseDraft;
+  validation: CaseDraft;
+};
+
+export type ConfirmedCaseRecord = {
+  id: string;
+  sha256: string;
+  harness?: TargetHarness;
+  role?: "train" | "validation";
+  source_signal_id?: string;
+};
+
+export type ConfirmCasesResponse = {
+  cases: ConfirmedCaseRecord[];
+  regression_case_ids: string[];
+};
+
+export type EvolveSignalRequest = {
+  train_case_id: string;
+  validation_case_id: string;
+  regression_case_ids?: string[];
+  baseline: Record<string, string>;
+  strategy?: string;
+  max_rounds?: number;
+  strategy_guidance?: string;
+  objective?: string;
+  trace_id?: string;
+};
+
+export type EvolveSignalResponse = {
+  id: string;
+  state: string;
+  signal_id: string;
 };

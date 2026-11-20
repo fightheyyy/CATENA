@@ -1,6 +1,7 @@
 """Read Harbor's ATIF trajectory and declared, pre-verifier artifact manifest."""
 
 import json
+import re
 from pathlib import Path
 
 from harbor.models.trajectories.trajectory import Trajectory
@@ -8,11 +9,40 @@ from harbor.models.trial.artifact_manifest import ArtifactManifestEntry
 
 from ..contracts import OptimizationError
 
+_EXIT_CODE_RE = re.compile(r"(?:\[exit_code=|exit_code\s*[:=]\s*)(-?\d+)")
+
 
 def text(content) -> str:
     if isinstance(content, str):
         return content
     return "\n".join(p.text for p in (content or []) if p.type == "text" and p.text)
+
+
+def count_nonzero_command_exits(body: str) -> int | None:
+    trajectory = Trajectory.model_validate_json(body)
+    found = False
+    nonzero = 0
+    for step in trajectory.steps:
+        if not step.observation:
+            continue
+        for obs in step.observation.results:
+            raw = text(obs.content)
+            code: int | None = None
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict) and isinstance(parsed.get("exit_code"), int) and not isinstance(parsed.get("exit_code"), bool):
+                    code = parsed["exit_code"]
+            except ValueError:
+                pass
+            if code is None:
+                match = _EXIT_CODE_RE.search(raw)
+                if match:
+                    code = int(match.group(1))
+            if code is not None:
+                found = True
+                if code != 0:
+                    nonzero += 1
+    return nonzero if found else None
 
 
 def read_trajectory(path: Path) -> tuple[str, str, int]:

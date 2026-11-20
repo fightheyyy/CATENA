@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -57,7 +58,7 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 		}
 		for key := range options {
 			switch key {
-			case "case_id", "baseline", "budget", "validation_case_ids", "dataset_id", "strategy", "strategy_guidance":
+			case "case_id", "baseline", "budget", "validation_case_ids", "regression_case_ids", "dataset_id", "strategy", "strategy_guidance":
 			default:
 				writeProblem(w, 400, "unsupported improvement option")
 				return
@@ -159,15 +160,16 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(req.Options, &options)
 		var files map[string]string
 		_ = json.Unmarshal(options.Baseline, &files)
-		_, dsh := files["dsh-system-prompt.json"]
-		if s.sandbox.URL != "" && (options.DatasetID == "" || !dsh) {
-			writeProblem(w, 400, "DSH improvement requires a frozen dataset and baseline")
+		harness, validBaseline := validTargetBaseline(files)
+		if s.sandbox.URL != "" && (options.DatasetID == "" || !validBaseline) {
+			writeProblem(w, 400, "Improvement requires a frozen dataset and valid target baseline")
 			return
 		}
-		if options.DatasetID != "" || dsh {
+		optionsMutated := false
+		if options.DatasetID != "" {
 			db, enabled := s.store.(*PostgresStore)
-			if !enabled || !validDSHBaseline(files) {
-				writeProblem(w, 400, "Dataset optimization requires a DSH SystemPrompt baseline")
+			if !enabled || !validBaseline {
+				writeProblem(w, 400, "Dataset optimization requires a valid target baseline")
 				return
 			}
 			dataset, readErr := db.dataset(r, traceOwnerID(user), options.DatasetID)
@@ -179,7 +181,50 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 			options.Case = dataset.Train.HarborID
 			options.ValidationCases = []string{dataset.Validation.HarborID}
 			options.CaseHashes = map[string]string{dataset.Train.HarborID: dataset.Train.VerifierHash, dataset.Validation.HarborID: dataset.Validation.VerifierHash}
-			options.Budget = json.RawMessage(`{"trials":6}`)
+			optionsMutated = true
+		}
+		if len(options.RegressionCases) > 0 {
+			if len(options.RegressionCases) > 14 || len(options.ValidationCases)+len(options.RegressionCases) > 16 {
+				writeProblem(w, 400, "Too many regression cases")
+				return
+			}
+			seen := make(map[string]bool, 1+len(options.ValidationCases)+len(options.RegressionCases))
+			if options.Case != "" {
+				seen[options.Case] = true
+			}
+			for _, id := range options.ValidationCases {
+				seen[id] = true
+			}
+			if options.CaseHashes == nil {
+				options.CaseHashes = map[string]string{}
+			}
+			for _, caseID := range options.RegressionCases {
+				if !safeRuntimeID.MatchString(caseID) || seen[caseID] {
+					writeProblem(w, 400, "Regression cases must be valid and distinct from train and validation cases")
+					return
+				}
+				seen[caseID] = true
+				var info struct {
+					SHA256 string `json:"sha256"`
+				}
+				status, lookupErr := s.analysisRuntime.call(r.Context(), traceOwnerID(user), http.MethodGet, "/v2/cases/"+caseID, nil, &info)
+				if status != 200 || lookupErr != nil || len(info.SHA256) != 64 {
+					writeProblem(w, 400, "Regression case is missing, modified or unconfirmed")
+					return
+				}
+				options.ValidationCases = append(options.ValidationCases, caseID)
+				options.CaseHashes[caseID] = info.SHA256
+			}
+			options.RegressionCases = nil
+			optionsMutated = true
+		}
+		if optionsMutated || len(options.Budget) > 0 {
+			budget, budgetErr := resolveImprovementBudget(options.Budget, harness, options.Strategy, len(options.ValidationCases))
+			if budgetErr != nil {
+				writeProblem(w, 400, budgetErr.Error())
+				return
+			}
+			options.Budget = budget
 			req.Options, _ = json.Marshal(options)
 		}
 		analysisInput = append(json.RawMessage(nil), source.Checkpoint...)
@@ -272,4 +317,39 @@ func (s *HTTPServer) evaluationCases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, out)
+}
+
+func resolveImprovementBudget(existing json.RawMessage, harness, strategy string, validationCaseCount int) (json.RawMessage, error) {
+	var caller struct {
+		AgentTurns int `json:"agent_turns,omitempty"`
+		Trials     int `json:"trials,omitempty"`
+		Seconds    int `json:"seconds,omitempty"`
+	}
+	if len(existing) > 0 && string(existing) != "null" {
+		if err := json.Unmarshal(existing, &caller); err != nil {
+			return nil, errors.New("invalid improvement budget")
+		}
+		if caller.AgentTurns < 0 || caller.Trials < 0 || caller.Seconds < 0 {
+			return nil, errors.New("improvement budget values must be non-negative")
+		}
+	}
+	rounds := 1
+	if strategy != "" && strategy != "single-shot" {
+		rounds = 2
+	}
+	if caller.AgentTurns > rounds {
+		rounds = caller.AgentTurns
+	}
+	minBudget := computeImprovementBudget(harness, strategy, rounds, validationCaseCount)
+	if caller.Trials > minBudget["trials"] {
+		minBudget["trials"] = caller.Trials
+	}
+	if caller.Seconds > minBudget["seconds"] {
+		minBudget["seconds"] = caller.Seconds
+	}
+	raw, err := json.Marshal(minBudget)
+	if err != nil {
+		return nil, err
+	}
+	return raw, nil
 }

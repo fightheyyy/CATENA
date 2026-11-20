@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -47,6 +48,7 @@ type improvementOptions struct {
 	Baseline         json.RawMessage   `json:"baseline,omitempty"`
 	Budget           json.RawMessage   `json:"budget,omitempty"`
 	ValidationCases  []string          `json:"validation_case_ids,omitempty"`
+	RegressionCases  []string          `json:"regression_case_ids,omitempty"`
 	Strategy         string            `json:"strategy,omitempty"`
 	StrategyGuidance string            `json:"strategy_guidance,omitempty"`
 }
@@ -147,8 +149,8 @@ func (s analysisWorkflow) execute(ctx context.Context, lease AnalysisLease, job 
 	}
 	original := result
 	result = sanitizeAnalysisJSON(result, engineMaxResponseBytes)
-	if job.Pipeline == "improve" && !dshContentPreserved(original, result) {
-		return errors.New("redaction changed a frozen DSH artifact; export withheld")
+	if job.Pipeline == "improve" && !targetContentPreserved(original, result) {
+		return errors.New("redaction changed a frozen target artifact; export withheld")
 	}
 	var out struct {
 		Status     string            `json:"status"`
@@ -188,9 +190,18 @@ func (s analysisWorkflow) execute(ctx context.Context, lease AnalysisLease, job 
 	var retained improvementOptions
 	if json.Unmarshal(job.Options, &retained) == nil && retained.DatasetID != "" {
 		provenanceFields["dataset_id"], _ = json.Marshal(retained.DatasetID)
+		var baselineFiles map[string]string
+		_ = json.Unmarshal(retained.Baseline, &baselineFiles)
+		harness, ok := validTargetBaseline(baselineFiles)
+		if !ok {
+			harness = "dsh"
+		}
 		provenanceFields["target"], _ = json.Marshal(map[string]any{
-			"agent_id": retained.TargetAgentID, "harness": "dsh", "modifiable": []string{"dsh-system-prompt.json"},
-			"delivery": "manual_export", "rollback": "frozen_baseline",
+			"agent_id":   retained.TargetAgentID,
+			"harness":    harness,
+			"modifiable": targetModifiablePaths(harness),
+			"delivery":   "cli_apply_or_pr",
+			"rollback":   "frozen_baseline",
 		})
 	}
 	if job.SourceAnalysisJobID != "" {
@@ -208,7 +219,7 @@ func (s analysisWorkflow) execute(ctx context.Context, lease AnalysisLease, job 
 		if json.Unmarshal(payload, &candidate) != nil || candidate.ID == "" {
 			return errors.New("invalid candidate identity")
 		}
-		if hasComparison(result, candidate.ID) {
+		if hasComparison(result, candidate.ID, false) {
 			status = "review_required"
 		}
 		digest := sha256.Sum256([]byte(fmt.Sprintf("%s:%d", job.ID, i)))
@@ -230,7 +241,22 @@ func (s analysisWorkflow) saveAnalysisProgress(ctx context.Context, lease Analys
 	return fmt.Errorf("%w: stage persistence unavailable", errAnalysisTemporary)
 }
 
-func dshContentPreserved(original, sanitized json.RawMessage) bool {
+func targetModifiablePaths(harness string) []string {
+	switch harness {
+	case "claude-code":
+		return []string{"CLAUDE.md", ".claude/skills/*/SKILL.md"}
+	case "codex":
+		return []string{"AGENTS.md", ".agents/skills/*/SKILL.md"}
+	default:
+		return []string{"dsh-system-prompt.json", ".agents/skills/*/SKILL.md"}
+	}
+}
+
+func isTargetArtifactPath(path string) bool {
+	return path == "dsh-system-prompt.json" || path == "AGENTS.md" || path == "CLAUDE.md" || strings.HasSuffix(path, "/SKILL.md")
+}
+
+func targetContentPreserved(original, sanitized json.RawMessage) bool {
 	type snapshot struct {
 		Files map[string]string `json:"files"`
 	}
@@ -244,9 +270,13 @@ func dshContentPreserved(original, sanitized json.RawMessage) bool {
 	}
 	before, after := read(original), read(sanitized)
 	for i, version := range before {
-		if prompt, dsh := version.Files["dsh-system-prompt.json"]; dsh &&
-			(i >= len(after) || after[i].Files["dsh-system-prompt.json"] != prompt) {
-			return false
+		for path, content := range version.Files {
+			if !isTargetArtifactPath(path) {
+				continue
+			}
+			if i >= len(after) || after[i].Files[path] != content {
+				return false
+			}
 		}
 	}
 	return true

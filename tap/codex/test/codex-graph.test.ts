@@ -365,3 +365,21 @@ describe("Codex live hook", () => {
     }
   });
 });
+
+it("tags Codex traces with the active configuration version", async () => {
+  const graph = await parseCodexRollout(fixture);
+  const previousVersion = process.env.OPENFLYWHEEL_CONFIG_VERSION;
+  const previousHash = process.env.OPENFLYWHEEL_CONFIG_SHA256;
+  try {
+    process.env.OPENFLYWHEEL_CONFIG_VERSION = "candidate-test";
+    process.env.OPENFLYWHEEL_CONFIG_SHA256 = "abc123";
+    const encoded = JSON.stringify(traceToOTLP(graph, graph.traces[0]));
+    expect(encoded).toContain('"openflywheel.config.version","value":{"stringValue":"candidate-test"}');
+    expect(encoded).toContain('"openflywheel.config.sha256","value":{"stringValue":"abc123"}');
+  } finally {
+    if (previousVersion === undefined) delete process.env.OPENFLYWHEEL_CONFIG_VERSION;
+    else process.env.OPENFLYWHEEL_CONFIG_VERSION = previousVersion;
+    if (previousHash === undefined) delete process.env.OPENFLYWHEEL_CONFIG_SHA256;
+    else process.env.OPENFLYWHEEL_CONFIG_SHA256 = previousHash;
+  }
+});

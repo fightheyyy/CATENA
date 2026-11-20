@@ -27,7 +27,7 @@ type evaluationTrial struct {
 }
 
 // A model's selection or a probe alone cannot authorize adoption.
-func hasComparison(raw json.RawMessage, candidateID string) bool {
+func hasComparison(raw json.RawMessage, candidateID string, requireSafe bool) bool {
 	var result struct {
 		BaselineID string `json:"baseline_id"`
 		Compare    []struct {
@@ -36,10 +36,10 @@ func hasComparison(raw json.RawMessage, candidateID string) bool {
 			Candidate evaluationTrial `json:"candidate"`
 		} `json:"compare"`
 	}
-	if json.Unmarshal(raw, &result) != nil || result.BaselineID == "" || result.BaselineID == candidateID || len(result.Compare) == 0 {
+	if candidateID == "" || json.Unmarshal(raw, &result) != nil || result.BaselineID == "" || result.BaselineID == candidateID || len(result.Compare) == 0 {
 		return false
 	}
-	for _, pair := range result.Compare {
+	for index, pair := range result.Compare {
 		if pair.CaseID == "" || pair.Baseline.CandidateID != result.BaselineID || pair.Candidate.CandidateID != candidateID || pair.Baseline.ID == pair.Candidate.ID {
 			return false
 		}
@@ -50,6 +50,21 @@ func hasComparison(raw json.RawMessage, candidateID string) bool {
 			for _, reward := range trial.Rewards {
 				if math.IsNaN(reward) || math.IsInf(reward, 0) {
 					return false
+				}
+			}
+		}
+		if requireSafe {
+			for key, reward := range pair.Baseline.Rewards {
+				candidateReward, present := pair.Candidate.Rewards[key]
+				if !present || candidateReward < reward {
+					return false
+				}
+			}
+			if index == 0 {
+				for _, reward := range pair.Candidate.Rewards {
+					if reward <= 0 {
+						return false
+					}
 				}
 			}
 		}
@@ -77,7 +92,7 @@ func appendReview(job *AnalysisJob, review HumanReview) error {
 		var candidate struct {
 			ID string `json:"id"`
 		}
-		if json.Unmarshal(artifact.Payload, &candidate) != nil || !hasComparison(artifact.Provenance, candidate.ID) {
+		if json.Unmarshal(artifact.Payload, &candidate) != nil || !hasComparison(artifact.Provenance, candidate.ID, review.Decision == "adopt") {
 			return ErrConflict
 		}
 		job.Reviews = append(job.Reviews, review)
@@ -110,7 +125,7 @@ func (s *HTTPServer) reviewAnalysisJob(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := s.store.ReviewAnalysisJob(r.Context(), owner, r.PathValue("job_id"), HumanReview{input.ArtifactID, input.Decision, sanitizeAnalysisText(input.Reason, 4000), reviewer, time.Now().UTC()})
 	if err != nil {
-		writeProblem(w, statusFor(err), "Review requires an owned, completed candidate with independent Harbor comparison; decisions are immutable")
+		writeProblem(w, statusFor(err), "Review requires an owned, completed candidate with independent Harbor comparison; Adopt also requires passing training and zero measured regressions; decisions are immutable")
 		return
 	}
 	writeJSON(w, 200, job)

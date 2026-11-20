@@ -40,7 +40,7 @@ interface Definition {
 
 export async function runTurn(request: TurnRequest, signal: AbortSignal) {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(request.session_id)) throw new Error("Invalid session ID");
-  if (!["analyze", "dsh-optimize"].includes(request.profile)) throw new Error("Unknown Agent definition");
+  if (!["analyze", "dsh-optimize", "coding-agent-optimize"].includes(request.profile)) throw new Error("Unknown Agent definition");
   const definition: Definition = await Bun.file(join(import.meta.dir, "profiles", request.profile + ".json")).json();
   if (request.definition) {
     definition.instructions += "\nAgent Studio instructions:\n" + request.definition.system_prompt;

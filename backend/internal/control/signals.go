@@ -240,15 +240,10 @@ func (s *HTTPServer) listSignals(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *HTTPServer) getSignal(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.requireUser(w, r)
-	if !ok {
-		return
-	}
-	signalID := strings.TrimSpace(r.PathValue("signal_id"))
+func (s *HTTPServer) loadSignalForOwner(ctx context.Context, user *User, signalID string) (FailureSignal, int, string) {
+	signalID = strings.TrimSpace(signalID)
 	if !safeSignalResourceID.MatchString(signalID) {
-		writeProblem(w, http.StatusBadRequest, "invalid signal_id")
-		return
+		return FailureSignal{}, http.StatusBadRequest, "invalid signal_id"
 	}
 	owner := traceOwnerID(user)
 	var (
@@ -257,31 +252,28 @@ func (s *HTTPServer) getSignal(w http.ResponseWriter, r *http.Request) {
 	)
 	if s.store != nil {
 		if user == nil {
-			jobs, _ = s.store.ListAnalysisJobs(r.Context(), 100)
+			jobs, _ = s.store.ListAnalysisJobs(ctx, 100)
 		} else {
-			jobs, _ = s.store.ListAnalysisJobsByOwner(r.Context(), user.ID, 100)
+			jobs, _ = s.store.ListAnalysisJobsByOwner(ctx, user.ID, 100)
 		}
 		if metaStore, ok := s.store.(signalMetadataStore); ok {
-			states, _ = metaStore.ListSignalStates(r.Context(), owner)
-			if snap, err := metaStore.GetSignalSnapshot(r.Context(), owner, signalID); err == nil {
+			states, _ = metaStore.ListSignalStates(ctx, owner)
+			if snap, err := metaStore.GetSignalSnapshot(ctx, owner, signalID); err == nil {
 				applySignalLifecycleAndState(&snap, jobs, states)
-				writeJSON(w, http.StatusOK, snap)
-				return
+				return snap, http.StatusOK, ""
 			}
 		}
 	}
 	if s.traces == nil {
-		writeProblem(w, http.StatusNotFound, "signal not found")
-		return
+		return FailureSignal{}, http.StatusNotFound, "signal not found"
 	}
-	summaries, err := s.traces.ListTraces(r.Context(), owner, maxSignalTraceScan)
+	summaries, err := s.traces.ListTraces(ctx, owner, maxSignalTraceScan)
 	if err != nil {
-		writeProblem(w, http.StatusServiceUnavailable, "Signal trace query failed")
-		return
+		return FailureSignal{}, http.StatusServiceUnavailable, "Signal trace query failed"
 	}
 	agentNames := make(map[string]string)
 	if s.store != nil {
-		if registered, regErr := s.store.ListRegisteredAgentsByOwner(r.Context(), owner); regErr == nil {
+		if registered, regErr := s.store.ListRegisteredAgentsByOwner(ctx, owner); regErr == nil {
 			for _, ag := range registered {
 				if ag.ID != "" && ag.DisplayName != "" {
 					agentNames[ag.ID] = ag.DisplayName
@@ -289,18 +281,30 @@ func (s *HTTPServer) getSignal(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	detectors := mergedSignalDetectors(r.Context(), s.store, owner)
-	resp := buildSignalsResponse(r.Context(), s.traces, owner, summaries, agentNames, jobs, detectors, states)
+	detectors := mergedSignalDetectors(ctx, s.store, owner)
+	resp := buildSignalsResponse(ctx, s.traces, owner, summaries, agentNames, jobs, detectors, states)
 	if metaStore, ok := s.store.(signalMetadataStore); ok && s.store != nil && len(resp.Signals) > 0 {
-		_ = metaStore.UpsertSignalSnapshots(r.Context(), owner, resp.Signals)
+		_ = metaStore.UpsertSignalSnapshots(ctx, owner, resp.Signals)
 	}
 	for _, sig := range resp.Signals {
 		if sig.ID == signalID {
-			writeJSON(w, http.StatusOK, sig)
-			return
+			return sig, http.StatusOK, ""
 		}
 	}
-	writeProblem(w, http.StatusNotFound, "signal not found")
+	return FailureSignal{}, http.StatusNotFound, "signal not found"
+}
+
+func (s *HTTPServer) getSignal(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	sig, status, detail := s.loadSignalForOwner(r.Context(), user, r.PathValue("signal_id"))
+	if status != http.StatusOK {
+		writeProblem(w, status, detail)
+		return
+	}
+	writeJSON(w, http.StatusOK, sig)
 }
 
 func fetchTraceDetails(

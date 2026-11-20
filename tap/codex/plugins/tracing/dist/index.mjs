@@ -4,8 +4,10 @@ import * as fs from "node:fs/promises";
 import { chmod, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import * as path from "node:path";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 //#region src/canonical.ts
 const CANONICAL_SCHEMA_VERSION = "catena.coding_agent.event_graph.v1";
@@ -953,6 +955,28 @@ function nodeAttributes(graph, trace, node) {
 function spanKind(node) {
 	return node.kind === "model" || node.kind === "retry" ? 3 : 1;
 }
+function activeVersion() {
+	let version = process.env.OPENFLYWHEEL_CONFIG_VERSION?.trim() ?? "";
+	let sha256 = process.env.OPENFLYWHEEL_CONFIG_SHA256?.trim() ?? "";
+	try {
+		let directory = resolve(process.cwd());
+		while (!version || !sha256) {
+			try {
+				const record = JSON.parse(readFileSync(join(directory, ".openflywheel", "active-version.json"), "utf8"));
+				if (!version && typeof record.version_id === "string") version = record.version_id;
+				if (!sha256 && typeof record.content_sha256 === "string") sha256 = record.content_sha256;
+				break;
+			} catch {}
+			const parent = dirname(directory);
+			if (parent === directory) break;
+			directory = parent;
+		}
+	} catch {}
+	return {
+		"openflywheel.config.version": version,
+		"openflywheel.config.sha256": sha256
+	};
+}
 function traceToOTLP(graph, trace) {
 	const spanIds = /* @__PURE__ */ new Map();
 	for (const node of trace.nodes) {
@@ -985,7 +1009,8 @@ function traceToOTLP(graph, trace) {
 			"agent.session.id": graph.session_id,
 			"telemetry.sdk.name": "catena-runtime",
 			"telemetry.sdk.language": graph.runtime === "codex" ? "typescript" : "python",
-			"telemetry.sdk.version": OPENFLYWHEEL_RUNTIME_VERSION
+			"telemetry.sdk.version": OPENFLYWHEEL_RUNTIME_VERSION,
+			...activeVersion()
 		}) },
 		scopeSpans: [{
 			scope: {
@@ -1076,7 +1101,7 @@ function transientStatus(status) {
 	return status === 408 || status === 425 || status === 429 || status >= 500;
 }
 async function delay(milliseconds) {
-	await new Promise((resolve) => setTimeout(resolve, milliseconds));
+	await new Promise((resolve$1) => setTimeout(resolve$1, milliseconds));
 }
 async function sendOTLP(payload, options) {
 	const attempts = Math.max(1, options.attempts ?? 3);
@@ -1185,7 +1210,7 @@ async function recordUploadedTraces(rolloutFile, ledger, traces) {
 	await saveLedger(rolloutFile, ledger);
 }
 async function wait$1(milliseconds) {
-	await new Promise((resolve) => setTimeout(resolve, milliseconds));
+	await new Promise((resolve$1) => setTimeout(resolve$1, milliseconds));
 }
 async function withLedgerLock(rolloutFile, callback) {
 	const lockFile = `${ledgerPath(rolloutFile)}.lock`;
@@ -1245,7 +1270,7 @@ function credentialsPath(environment) {
 	const explicit = environment.OPENFLYWHEEL_CREDENTIALS_FILE?.trim();
 	if (explicit) return explicit;
 	const pluginData = environment.PLUGIN_DATA?.trim();
-	return pluginData ? join(pluginData, "credentials.json") : void 0;
+	return pluginData ? join(pluginData, "credentials.json") : join(homedir(), ".openflywheel", "config.json");
 }
 async function environmentWithCredentials(environment) {
 	if (environment.OPENFLYWHEEL_API_KEY?.trim()) return environment;
@@ -1255,13 +1280,17 @@ async function environmentWithCredentials(environment) {
 	try {
 		metadata = await stat(file);
 	} catch (error) {
+		if (error.code === "ENOENT" && environment.PLUGIN_DATA && !environment.OPENFLYWHEEL_CREDENTIALS_FILE) return environmentWithCredentials({
+			...environment,
+			OPENFLYWHEEL_CREDENTIALS_FILE: join(homedir(), ".openflywheel", "config.json")
+		});
 		if (error.code === "ENOENT") return environment;
 		throw error;
 	}
 	if (!metadata.isFile()) throw new Error(`OpenFlywheel credentials path is not a file: ${file}`);
 	if (process.platform !== "win32" && (metadata.mode & 63) !== 0) throw new Error(`OpenFlywheel credentials must be readable only by the current user (chmod 600): ${file}`);
 	const credentials = JSON.parse(await readFile(file, "utf-8"));
-	const apiKey = typeof credentials.api_key === "string" ? credentials.api_key.trim() : "";
+	const apiKey = typeof credentials.api_key === "string" ? credentials.api_key.trim() : typeof credentials.agent_key === "string" ? credentials.agent_key.trim() : "";
 	if (!apiKey) throw new Error(`OpenFlywheel credentials do not contain api_key: ${file}`);
 	const url = typeof credentials.url === "string" ? credentials.url.trim() : "";
 	return {
@@ -1271,7 +1300,7 @@ async function environmentWithCredentials(environment) {
 	};
 }
 function wait(milliseconds) {
-	return new Promise((resolve) => setTimeout(resolve, milliseconds));
+	return new Promise((resolve$1) => setTimeout(resolve$1, milliseconds));
 }
 function debugEnabled(environment) {
 	return [

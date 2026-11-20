@@ -154,6 +154,10 @@ export function App() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
+  useEffect(() => {
+    document.documentElement.lang = locale === "zh" ? "zh-CN" : "en";
+  }, [locale]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -197,8 +201,8 @@ export function App() {
     navigate("evolution", { agentID: selection.agentID });
   }, [navigate, removeJob, selection.agentID]);
 
-  const openAgentTraces = useCallback((agentID: string, traceID?: string) => {
-    navigate("traces", { agentID, traceID });
+  const openAgentTraces = useCallback((agentID: string, traceID?: string, spanID?: string) => {
+    navigate("traces", { agentID, traceID, spanID });
   }, [navigate]);
 
   const navigateFromSidebar = useCallback((next: Route) => {
@@ -234,7 +238,7 @@ export function App() {
     window.location.assign("/v1/auth/github");
   };
 
-  const canRefresh = ["home", "agents", "apiKeys", "traces", "signals", "evolution", "connections", "studio", "reports", "issues", "versions"].includes(route);
+  const canRefresh = ["home", "agents", "apiKeys", "traces", "signals", "datasets", "evolution", "connections", "studio", "reports", "issues", "versions"].includes(route);
 
   return (
     <div className="app-shell">
@@ -264,6 +268,7 @@ export function App() {
             selectedAnalysisAgentID={selection.agentID}
             selectedTraceAgentID={selection.agentID}
             selectedTraceID={selection.traceID}
+            selectedTraceSpanID={selection.spanID || ""}
             selectedAgentID={selection.agentID}
             refreshVersion={workspaceState.updatedAt}
             onOpenAnalysisJob={openAnalysisJob}
@@ -445,9 +450,18 @@ function Landing({ locale, onLocale, loginURL, oauthError }: { locale: Locale; o
   );
 }
 
-function Brand() {
+function Brand({ onNavigate }: { onNavigate?: () => void }) {
   return (
-    <a className="brand" href="/" aria-label="OpenFlywheel home">
+    <a
+      className="brand"
+      href="/"
+      aria-label="OpenFlywheel home"
+      onClick={(event) => {
+        if (!onNavigate) return;
+        event.preventDefault();
+        onNavigate();
+      }}
+    >
       <CatenaMark className="brand-mark" />
       <span>OpenFlywheel</span>
     </a>
@@ -496,7 +510,7 @@ function Sidebar({
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
-        <Brand />
+        <Brand onNavigate={() => onNavigate("traces")} />
         {onRefresh ? (
           <button
             className={`icon-button ${refreshing ? "spinning" : ""}`}
@@ -547,6 +561,7 @@ function RouteView({
   selectedAnalysisAgentID,
   selectedTraceAgentID,
   selectedTraceID,
+  selectedTraceSpanID,
   selectedAgentID,
   refreshVersion,
   onOpenAnalysisJob,
@@ -572,6 +587,7 @@ function RouteView({
   selectedAnalysisAgentID: string;
   selectedTraceAgentID: string;
   selectedTraceID: string;
+  selectedTraceSpanID: string;
   selectedAgentID: string;
   refreshVersion: string;
   onOpenAnalysisJob: (job: AnalysisJob) => void;
@@ -579,7 +595,7 @@ function RouteView({
   onDeleteAnalysisJob: (jobID: string) => void;
   onJobsUpdated: (jobs: AnalysisJob[]) => void;
   onAnalyzeAgent: (agentID: string) => void;
-  onOpenAgentTraces: (agentID: string, traceID?: string) => void;
+  onOpenAgentTraces: (agentID: string, traceID?: string, spanID?: string) => void;
   onConnectAgent: () => void;
   onOpenAgent: (agentID: string) => void;
   onRefresh: () => Promise<void>;
@@ -626,6 +642,7 @@ function RouteView({
         workspace={workspace}
         initialAgentID={selectedTraceAgentID}
         initialTraceID={selectedTraceID}
+        initialSpanID={selectedTraceSpanID}
         initialView={route === "signals" ? "signals" : "traces"}
         onSelectTrace={onOpenAgentTraces}
         onAnalysisStarted={onOpenAnalysisJob}
@@ -695,7 +712,8 @@ function RouteView({
       {mod === "connections" && route !== "settings" ? (
         <div className="module-subnav">
           <div className="module-subnav-head">
-            <nav className="module-tabs" aria-label="Connections">
+            <h1>{zh ? "接入与策略" : "Connections"}</h1>
+            <nav className="module-tabs" aria-label={zh ? "接入与策略" : "Connections"}>
               <button
                 type="button"
                 className={route === "connections" || route === "apiKeys" ? "module-tab active" : "module-tab"}

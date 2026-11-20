@@ -1,5 +1,6 @@
 import { chmod, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { homedir } from "node:os";
 
 import type { CanonicalEventGraph, CanonicalTrace } from "./canonical.js";
 import { canonicalGraphJSON, parseCodexRollout } from "./codex-graph.js";
@@ -22,6 +23,7 @@ export type RuntimeEnvironment = NodeJS.ProcessEnv;
 
 type PluginCredentials = {
   api_key?: unknown;
+  agent_key?: unknown;
   url?: unknown;
 };
 
@@ -58,7 +60,7 @@ function credentialsPath(environment: RuntimeEnvironment): string | undefined {
   const explicit = environment.OPENFLYWHEEL_CREDENTIALS_FILE?.trim();
   if (explicit) return explicit;
   const pluginData = environment.PLUGIN_DATA?.trim();
-  return pluginData ? join(pluginData, "credentials.json") : undefined;
+  return pluginData ? join(pluginData, "credentials.json") : join(homedir(), ".openflywheel", "config.json");
 }
 
 async function environmentWithCredentials(
@@ -72,6 +74,9 @@ async function environmentWithCredentials(
   try {
     metadata = await stat(file);
   } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" && environment.PLUGIN_DATA && !environment.OPENFLYWHEEL_CREDENTIALS_FILE) {
+      return environmentWithCredentials({ ...environment, OPENFLYWHEEL_CREDENTIALS_FILE: join(homedir(), ".openflywheel", "config.json") });
+    }
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return environment;
     throw error;
   }
@@ -81,7 +86,7 @@ async function environmentWithCredentials(
   }
 
   const credentials = JSON.parse(await readFile(file, "utf-8")) as PluginCredentials;
-  const apiKey = typeof credentials.api_key === "string" ? credentials.api_key.trim() : "";
+  const apiKey = typeof credentials.api_key === "string" ? credentials.api_key.trim() : typeof credentials.agent_key === "string" ? credentials.agent_key.trim() : "";
   if (!apiKey) throw new Error(`OpenFlywheel credentials do not contain api_key: ${file}`);
   const url = typeof credentials.url === "string" ? credentials.url.trim() : "";
   return {

@@ -30,6 +30,7 @@ __pycache__/
 .vscode/
 .idea/
 .local/
+.openflywheel/
 
 # Local databases and runtime evidence
 data/

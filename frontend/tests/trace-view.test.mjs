@@ -500,3 +500,16 @@ test("Raw Span disclosure is bounded even for a 30k Span Trace", () => {
   assert.equal(page.totalCount, 30_000);
   assert.equal(view.agentSteps.length, 0);
 });
+
+test("semantic error spans appear in errorSteps even when status_code is not 2", () => {
+  const unmatched = span({
+    span_id: "unmatched-1",
+    name: "tool.result",
+    status_code: 0,
+    attributes: { "catena.node.kind": "unmatched_tool_result" },
+  });
+  const view = buildTraceSemanticView([unmatched]);
+  assert.equal(view.errorSteps.length, 1);
+  assert.equal(view.errorSteps[0].span.span_id, "unmatched-1");
+  assert.equal(view.counts.error, 1);
+});

@@ -15,6 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 RUNTIME_VERSION = "0.2.0"
@@ -89,6 +90,35 @@ def _node_attributes(graph: Dict[str, Any], trace: Dict[str, Any], node: Dict[st
     return values
 
 
+def _active_config_version(cwd: Optional[str] = None) -> Tuple[str, str]:
+    version = os.environ.get("OPENFLYWHEEL_CONFIG_VERSION", "").strip()
+    sha256 = os.environ.get("OPENFLYWHEEL_CONFIG_SHA256", "").strip()
+    if version and sha256:
+        return version, sha256
+    try:
+        start = Path(cwd) if cwd else Path.cwd()
+        start = start.resolve()
+        for directory in (start, *start.parents):
+            candidate = directory / ".openflywheel" / "active-version.json"
+            if not candidate.is_file():
+                continue
+            raw = candidate.read_text(encoding="utf-8")
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                if not version:
+                    v = data.get("version_id")
+                    if isinstance(v, str):
+                        version = v.strip()
+                if not sha256:
+                    s = data.get("content_sha256")
+                    if isinstance(s, str):
+                        sha256 = s.strip()
+            break
+    except Exception:
+        pass
+    return version, sha256
+
+
 def trace_to_otlp(graph: Dict[str, Any], trace: Dict[str, Any]) -> Dict[str, Any]:
     span_ids: Dict[str, str] = {}
     for node in trace["nodes"]:
@@ -120,20 +150,25 @@ def trace_to_otlp(graph: Dict[str, Any], trace: Dict[str, Any]) -> Dict[str, Any
             span["parentSpanId"] = _proto_bytes(parent_id)
         spans.append(span)
 
+    resource_attrs: Dict[str, Any] = {
+        "service.name": f"catena-runtime-{graph['runtime']}",
+        "agent.runtime": graph["runtime"],
+        "agent.session.id": graph["session_id"],
+        "telemetry.sdk.name": "catena-runtime",
+        "telemetry.sdk.language": "python",
+        "telemetry.sdk.version": RUNTIME_VERSION,
+    }
+    config_version, config_sha256 = _active_config_version()
+    if config_version:
+        resource_attrs["openflywheel.config.version"] = config_version
+    if config_sha256:
+        resource_attrs["openflywheel.config.sha256"] = config_sha256
+
     return {
         "resourceSpans": [
             {
                 "resource": {
-                    "attributes": _attributes(
-                        {
-                            "service.name": f"catena-runtime-{graph['runtime']}",
-                            "agent.runtime": graph["runtime"],
-                            "agent.session.id": graph["session_id"],
-                            "telemetry.sdk.name": "catena-runtime",
-                            "telemetry.sdk.language": "python",
-                            "telemetry.sdk.version": RUNTIME_VERSION,
-                        }
-                    )
+                    "attributes": _attributes(resource_attrs)
                 },
                 "scopeSpans": [
                     {

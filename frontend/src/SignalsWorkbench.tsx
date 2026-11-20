@@ -3,22 +3,32 @@ import { api } from "./api";
 import { copyText } from "./clipboard";
 import { Icon } from "./Icons";
 import {
+  buildBaselineMap,
+  buildCliApplyCommand,
+  buildCliEvolveCommand,
   buildCliPullCommand,
+  buildCliRollbackCommand,
   buildCodingAgentPrompt,
+  defaultBaselineForHarness,
   deriveFallbackSignals,
   filterSignals,
+  inferTargetHarness,
   signalStageMeta,
   type SignalStageFilter,
 } from "./signals";
 import { shortTraceID } from "./traceView";
 import type {
   AnalysisJob,
+  CaseDraft,
+  EvolveSignalResponse,
   FailureSignal,
+  FlywheelRun,
   SignalDetector,
   SignalSeverity,
   SignalTrendBucket,
   SignalTriageStatus,
   SignalsResponse,
+  TargetHarness,
   WorkspaceData,
 } from "./types";
 
@@ -58,10 +68,31 @@ const copy = {
     reopen: "重新打开",
     regressedBanner: "发版/解决后线上再次检测到同指纹失败，已自动重新激活为待处理回归信号。",
     flywheelTitle: "OpenFlywheel 确定性修复闭环",
-    step1: "1. 确定性信号捕获",
-    step2: "2. 根因取证定位",
-    step3: "3. Harbor 对照评测",
-    step4: "4. 审批发版",
+    step1: "确定性信号捕获",
+    step2: "根因取证定位",
+    step3: "Harbor 对照评测",
+    step4: "审批发版",
+    autoEvolve: "一键进化（草拟复现 Case）",
+    draftingCase: "正在草拟复现 Case…",
+    evolveDrawerTitle: "复现 Case 审阅与 GEPA-Pareto 自动进化",
+    evolveDrawerSub: "自动草拟目前支持缺失 rg 的故障；请审阅 Train 与 Held-out Validation 用例，确认后冻结并启动进化。其他故障需要人工登记复现 Case。",
+    targetHarness: "目标 Harness",
+    strategy: "优化策略",
+    rounds: "反思轮次 (1–4)",
+    trainCaseTab: "Train 复现集",
+    validationCaseTab: "Held-out 独立验证集",
+    instructionLabel: "任务指令 (instruction.md)",
+    dockerfileLabel: "容器环境 (environment/Dockerfile)",
+    testShLabel: "确定性验证脚本 (tests/test.sh)",
+    verifierSummaryLabel: "确定性校验摘要",
+    baselineLabel: "基线文件",
+    confirmAndEvolve: "确认入库并启动 GEPA-Pareto 进化",
+    evolving: "正在入库并启动进化…",
+    redraft: "重新草拟",
+    flywheelLaunched: "已启动 GEPA-Pareto 进化飞轮",
+    regressionCasesIncluded: "附加回归用例",
+    cliEvolveLabel: "一键自动进化",
+    cliApplyLabel: "本地应用 / 回滚",
     trendTitle: "失败频次分布",
     evidenceTitle: "明确失败现场证据",
     sampleInput: "触发输入 / 命令",
@@ -142,10 +173,31 @@ const copy = {
     reopen: "Reopen",
     regressedBanner: "Failure re-occurred in production after resolution/adoption and was automatically marked REGRESSED.",
     flywheelTitle: "Deterministic Flywheel Lifecycle",
-    step1: "1. Signal Captured",
-    step2: "2. Root Cause",
-    step3: "3. Harbor Eval CI",
-    step4: "4. Human Release",
+    step1: "Signal Captured",
+    step2: "Root Cause",
+    step3: "Harbor Eval CI",
+    step4: "Human Release",
+    autoEvolve: "Auto-Evolve Fix",
+    draftingCase: "Drafting repro case…",
+    evolveDrawerTitle: "Repro Case Review & GEPA-Pareto Evolution",
+    evolveDrawerSub: "Auto-drafting currently supports missing-rg failures. Review and confirm Train and Held-out Validation cases before evolution. Other failures need a manually registered reproduction.",
+    targetHarness: "Target Harness",
+    strategy: "Strategy",
+    rounds: "Max rounds (1–4)",
+    trainCaseTab: "Train Case",
+    validationCaseTab: "Held-out Validation",
+    instructionLabel: "Instruction (instruction.md)",
+    dockerfileLabel: "Environment (environment/Dockerfile)",
+    testShLabel: "Deterministic Verifier (tests/test.sh)",
+    verifierSummaryLabel: "Deterministic Verifier Summary",
+    baselineLabel: "Baseline file",
+    confirmAndEvolve: "Confirm & Launch GEPA-Pareto Evolution",
+    evolving: "Confirming & launching…",
+    redraft: "Re-draft",
+    flywheelLaunched: "GEPA-Pareto Flywheel Launched",
+    regressionCasesIncluded: "Regression cases",
+    cliEvolveLabel: "Auto-evolve via CLI",
+    cliApplyLabel: "Apply / Rollback",
     trendTitle: "Failure Frequency",
     evidenceTitle: "Failure Evidence Snapshot",
     sampleInput: "Trigger Input / Command",
@@ -210,7 +262,7 @@ export function SignalsWorkbench({
   agentID: string;
   query: string;
   refreshVersion: string;
-  onOpenTrace: (traceID: string, agentID?: string) => void;
+  onOpenTrace: (traceID: string, agentID?: string, spanID?: string) => void;
   onAnalysisStarted: (job: AnalysisJob) => void;
   onOpenJobByID?: (jobID: string) => void;
 }) {
@@ -229,6 +281,22 @@ export function SignalsWorkbench({
   const [copiedID, setCopiedID] = useState("");
   const [bridgeOpen, setBridgeOpen] = useState(false);
 
+  // Auto-Evolve (Draft Case -> Confirm -> GEPA-Pareto Evolve) state
+  const [evolveOpen, setEvolveOpen] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const [evolving, setEvolving] = useState(false);
+  const [evolveError, setEvolveError] = useState("");
+  const [evolveHarness, setEvolveHarness] = useState<TargetHarness>("codex");
+  const [evolveStrategy, setEvolveStrategy] = useState("gepa-pareto");
+  const [evolveRounds, setEvolveRounds] = useState(3);
+  const [evolveCaseTab, setEvolveCaseTab] = useState<"train" | "validation">("train");
+  const [trainDraft, setTrainDraft] = useState<CaseDraft | null>(null);
+  const [validationDraft, setValidationDraft] = useState<CaseDraft | null>(null);
+  const [evolveBaseline, setEvolveBaseline] = useState(() => defaultBaselineForHarness("codex").content);
+  const [evolveRun, setEvolveRun] = useState<EvolveSignalResponse | null>(null);
+  const [flywheelStatus, setFlywheelStatus] = useState<FlywheelRun | null>(null);
+  const [regressionCount, setRegressionCount] = useState(0);
+
   // Detector Manager state
   const [detectorsOpen, setDetectorsOpen] = useState(false);
   const [detectorBusy, setDetectorBusy] = useState(false);
@@ -240,6 +308,37 @@ export function SignalsWorkbench({
   const [ruleRegex, setRuleRegex] = useState("");
 
   const launchKeyRef = useRef<{ sigID: string; key: string }>({ sigID: "", key: "" });
+  const evolveKeyRef = useRef<{ sigID: string; key: string }>({ sigID: "", key: "" });
+
+  useEffect(() => {
+    setEvolveOpen(false);
+    setEvolveError("");
+    setTrainDraft(null);
+    setValidationDraft(null);
+    setEvolveRun(null);
+    setFlywheelStatus(null);
+    setRegressionCount(0);
+  }, [selectedID]);
+
+  useEffect(() => {
+    if (!evolveRun?.id) return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const status = await api.flywheel(evolveRun.id);
+        if (!active) return;
+        setFlywheelStatus(status);
+      } catch {
+        // Ignore transient polling errors
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 3000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [evolveRun?.id]);
 
   const scopedTraces = useMemo(
     () => (agentID ? workspace.traces.filter((item) => item.agent_id === agentID) : workspace.traces),
@@ -315,6 +414,64 @@ export function SignalsWorkbench({
     if (await copyText(text)) {
       setCopiedID(key);
       window.setTimeout(() => setCopiedID(""), 1600);
+    }
+  };
+
+  const handleOpenEvolveDraft = async (sig: FailureSignal, overrideHarness?: TargetHarness) => {
+    const matchedAgent = workspace.agents.find((a) => a.agent_id === sig.agent_id);
+    const targetHarness = overrideHarness ?? inferTargetHarness(matchedAgent);
+    setEvolveHarness(targetHarness);
+    setEvolveBaseline(defaultBaselineForHarness(targetHarness).content);
+    setEvolveOpen(true);
+    setDrafting(true);
+    setEvolveError("");
+    setEvolveRun(null);
+    setFlywheelStatus(null);
+    try {
+      const drafted = await api.draftSignalCase(sig.id, targetHarness);
+      setEvolveHarness(drafted.harness);
+      setEvolveBaseline(defaultBaselineForHarness(drafted.harness).content);
+      setTrainDraft(drafted.train);
+      setValidationDraft(drafted.validation);
+      setEvolveCaseTab("train");
+    } catch (cause) {
+      setEvolveError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  const handleConfirmAndEvolve = async (sig: FailureSignal) => {
+    if (!trainDraft || !validationDraft) return;
+    setEvolving(true);
+    setEvolveError("");
+    if (evolveKeyRef.current.sigID !== sig.id) {
+      evolveKeyRef.current = { sigID: sig.id, key: crypto.randomUUID() };
+    }
+    try {
+      const confirmed = await api.confirmCases([trainDraft, validationDraft]);
+      setRegressionCount(confirmed.regression_case_ids?.length ?? 0);
+      const run = await api.evolveSignal(
+        sig.id,
+        {
+          train_case_id: trainDraft.case_id,
+          validation_case_id: validationDraft.case_id,
+          regression_case_ids: confirmed.regression_case_ids ?? [],
+          baseline: buildBaselineMap(evolveHarness, evolveBaseline),
+          strategy: evolveStrategy,
+          max_rounds: evolveStrategy === "single-shot" ? 1 : evolveRounds,
+          objective: sig.recommended_objective,
+          trace_id: sig.latest_trace_id,
+        },
+        evolveKeyRef.current.key,
+      );
+      setEvolveRun(run);
+      evolveKeyRef.current = { sigID: "", key: "" };
+      setReloadNonce((n) => n + 1);
+    } catch (cause) {
+      setEvolveError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setEvolving(false);
     }
   };
 
@@ -643,6 +800,7 @@ export function SignalsWorkbench({
                   ["all", t.allSeverity],
                   ["critical", "Critical"],
                   ["high", "High"],
+                  ["medium", "Medium"],
                 ] as const).map(([val, label]) => (
                   <button
                     key={val}
@@ -758,11 +916,26 @@ export function SignalsWorkbench({
                       </button>
                     </div>
                     <div className="signal-detail-actions">
+                      <button
+                        type="button"
+                        className={evolveOpen ? "primary-button compact active-toggle" : "primary-button compact"}
+                        disabled={drafting}
+                        onClick={() => {
+                          if (evolveOpen && trainDraft) {
+                            setEvolveOpen(false);
+                          } else {
+                            void handleOpenEvolveDraft(selected);
+                          }
+                        }}
+                      >
+                        <Icon name="sparkles" />
+                        <span>{drafting ? t.draftingCase : t.autoEvolve}</span>
+                      </button>
                       {selected.linked_job_id && onOpenJobByID && !selected.regressed ? (
                         <>
                           <button
                             type="button"
-                            className="primary-button compact"
+                            className="secondary-button compact"
                             onClick={() => onOpenJobByID(selected.linked_job_id!)}
                           >
                             <Icon name="outputs" />
@@ -774,25 +947,25 @@ export function SignalsWorkbench({
                             disabled={launchingID === selected.id}
                             onClick={() => void launchAnalysis(selected)}
                           >
-                            <Icon name="sparkles" />
+                            <Icon name="refresh" />
                             <span>{launchingID === selected.id ? t.launching : t.reanalyze}</span>
                           </button>
                         </>
                       ) : (
                         <button
                           type="button"
-                          className="primary-button compact"
+                          className="secondary-button compact"
                           disabled={launchingID === selected.id}
                           onClick={() => void launchAnalysis(selected)}
                         >
-                          <Icon name="sparkles" />
+                          <Icon name="outputs" />
                           <span>{launchingID === selected.id ? t.launching : t.launchDiagnosis}</span>
                         </button>
                       )}
                       <button
                         type="button"
                         className="secondary-button compact"
-                        onClick={() => onOpenTrace(selected.latest_trace_id, selected.agent_id)}
+                        onClick={() => onOpenTrace(selected.latest_trace_id, selected.agent_id, selected.sample_span_id)}
                       >
                         <Icon name="activity" />
                         <span>{t.openWaterfall}</span>
@@ -849,6 +1022,220 @@ export function SignalsWorkbench({
                   {actionError ? <p className="inline-alert error" role="alert">{actionError}</p> : null}
                 </header>
 
+                {evolveOpen ? (
+                  <section className="evolve-drawer" aria-label={t.evolveDrawerTitle}>
+                    <div className="bridge-head">
+                      <div>
+                        <span className="eyebrow">SIGNAL → DRAFT CASE → GEPA-PARETO EVOLVE</span>
+                        <h3>{t.evolveDrawerTitle}</h3>
+                        <p className="muted-text">{t.evolveDrawerSub}</p>
+                      </div>
+                      <button type="button" className="ghost-button xs" onClick={() => setEvolveOpen(false)}>
+                        <Icon name="close" />
+                      </button>
+                    </div>
+
+                    {evolveError ? <p className="inline-alert error" role="alert">{evolveError}</p> : null}
+
+                    {evolveRun ? (
+                      <div className="inline-alert ok evolve-run-banner" role="status">
+                        <div>
+                          <strong>{t.flywheelLaunched}</strong>
+                          <span className="mono">
+                            {" "}· {evolveRun.id} · {flywheelStatus?.state || evolveRun.state}
+                            {regressionCount > 0 ? ` · +${regressionCount} ${t.regressionCasesIncluded}` : ""}
+                          </span>
+                        </div>
+                        <div className="evolve-run-links">
+                          {flywheelStatus?.improvement_job_id && onOpenJobByID ? (
+                            <button
+                              type="button"
+                              className="primary-button xs"
+                              onClick={() => onOpenJobByID(flywheelStatus.improvement_job_id)}
+                            >
+                              {t.openEvalCI}
+                            </button>
+                          ) : flywheelStatus?.analysis_job_id && onOpenJobByID ? (
+                            <button
+                              type="button"
+                              className="secondary-button xs"
+                              onClick={() => onOpenJobByID(flywheelStatus.analysis_job_id)}
+                            >
+                              {t.openEvalCI}
+                            </button>
+                          ) : (
+                            <a className="secondary-button xs" href="/experiments">
+                              {t.openEvalCI}
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <div className="evolve-controls-grid">
+                      <label className="form-field">
+                        <span>{t.targetHarness}</span>
+                        <select
+                          value={evolveHarness}
+                          disabled={drafting || evolving}
+                          onChange={(e) => {
+                            const nextHarness = e.target.value as TargetHarness;
+                            void handleOpenEvolveDraft(selected, nextHarness);
+                          }}
+                        >
+                          <option value="codex">codex (AGENTS.md + .agents/skills)</option>
+                          <option value="claude-code">claude-code (CLAUDE.md + .claude/skills)</option>
+                          <option value="dsh">dsh (dsh-system-prompt.json)</option>
+                        </select>
+                      </label>
+                      <label className="form-field">
+                        <span>{t.strategy}</span>
+                        <select
+                          value={evolveStrategy}
+                          disabled={evolving}
+                          onChange={(e) => setEvolveStrategy(e.target.value)}
+                        >
+                          <option value="gepa-pareto">gepa-pareto</option>
+                          <option value="reflexion-multi-round">reflexion-multi-round</option>
+                          <option value="single-shot">single-shot</option>
+                        </select>
+                      </label>
+                      {evolveStrategy !== "single-shot" ? (
+                        <label className="form-field">
+                          <span>{t.rounds}</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={4}
+                            value={evolveRounds}
+                            disabled={evolving}
+                            onChange={(e) => setEvolveRounds(Math.max(1, Math.min(4, Number(e.target.value) || 3)))}
+                          />
+                        </label>
+                      ) : null}
+                    </div>
+
+                    {drafting ? (
+                      <div className="pane-loading" role="status">
+                        <div className="loading-lines"><i /><i /><i /></div>
+                        <span>{t.draftingCase}</span>
+                      </div>
+                    ) : trainDraft && validationDraft ? (
+                      <>
+                        <div className="evolve-case-tabs" role="tablist">
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={evolveCaseTab === "train"}
+                            className={evolveCaseTab === "train" ? "pill-btn active" : "pill-btn"}
+                            onClick={() => setEvolveCaseTab("train")}
+                          >
+                            <span>{t.trainCaseTab}</span>
+                            <code className="mono">{trainDraft.case_id}</code>
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={evolveCaseTab === "validation"}
+                            className={evolveCaseTab === "validation" ? "pill-btn active" : "pill-btn"}
+                            onClick={() => setEvolveCaseTab("validation")}
+                          >
+                            <span>{t.validationCaseTab}</span>
+                            <code className="mono">{validationDraft.case_id}</code>
+                          </button>
+                        </div>
+
+                        {(() => {
+                          const activeDraft = evolveCaseTab === "train" ? trainDraft : validationDraft;
+                          const updateDraft = (patch: Partial<CaseDraft>) => {
+                            if (evolveCaseTab === "train") {
+                              setTrainDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+                            } else {
+                              setValidationDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+                            }
+                          };
+                          return (
+                            <div className="evolve-draft-editor">
+                              {activeDraft.verifier_summary ? (
+                                <div className="evolve-verifier-summary">
+                                  <span className="eyebrow">{t.verifierSummaryLabel}</span>
+                                  <p>{activeDraft.verifier_summary}</p>
+                                </div>
+                              ) : null}
+                              <label className="form-field">
+                                <span>{t.instructionLabel}</span>
+                                <textarea
+                                  rows={4}
+                                  className="mono"
+                                  value={activeDraft.instruction_md}
+                                  disabled={evolving}
+                                  onChange={(e) => updateDraft({ instruction_md: e.target.value })}
+                                />
+                              </label>
+                              <div className="two-col-fields">
+                                <label className="form-field">
+                                  <span>{t.dockerfileLabel}</span>
+                                  <textarea
+                                    rows={4}
+                                    className="mono"
+                                    value={activeDraft.dockerfile}
+                                    disabled={evolving}
+                                    onChange={(e) => updateDraft({ dockerfile: e.target.value })}
+                                  />
+                                </label>
+                                <label className="form-field">
+                                  <span>{t.testShLabel}</span>
+                                  <textarea
+                                    rows={4}
+                                    className="mono"
+                                    value={activeDraft.test_sh}
+                                    disabled={evolving}
+                                    onChange={(e) => updateDraft({ test_sh: e.target.value })}
+                                  />
+                                </label>
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        <label className="form-field">
+                          <span>
+                            {t.baselineLabel} · <code className="mono">{defaultBaselineForHarness(evolveHarness).filePath}</code>
+                          </span>
+                          <textarea
+                            rows={3}
+                            className="mono"
+                            value={evolveBaseline}
+                            disabled={evolving}
+                            onChange={(e) => setEvolveBaseline(e.target.value)}
+                          />
+                        </label>
+
+                        <div className="form-actions">
+                          <button
+                            type="button"
+                            className="primary-button compact"
+                            disabled={evolving || !evolveBaseline.trim()}
+                            onClick={() => void handleConfirmAndEvolve(selected)}
+                          >
+                            <Icon name="sparkles" />
+                            <span>{evolving ? t.evolving : t.confirmAndEvolve}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary-button compact"
+                            disabled={drafting || evolving}
+                            onClick={() => void handleOpenEvolveDraft(selected, evolveHarness)}
+                          >
+                            <Icon name="refresh" />
+                            <span>{t.redraft}</span>
+                          </button>
+                        </div>
+                      </>
+                    ) : null}
+                  </section>
+                ) : null}
+
                 {bridgeOpen ? (
                   <section className="cli-bridge-panel" aria-label={t.bridgeTitle}>
                     <div className="bridge-head">
@@ -862,6 +1249,45 @@ export function SignalsWorkbench({
                     </div>
                     <p className="muted-text">{t.bridgeDesc}</p>
                     <pre className="code-well mono">{buildCliPullCommand(selected.id, window.location.origin)}</pre>
+                    <div className="cli-cmd-row">
+                      <span className="eyebrow">{t.cliEvolveLabel}</span>
+                      <div className="cli-cmd-line">
+                        <code className="mono">{buildCliEvolveCommand(selected.id)}</code>
+                        <button
+                          type="button"
+                          className="ghost-button xs"
+                          onClick={() => void handleCopy("cli-evolve", buildCliEvolveCommand(selected.id))}
+                        >
+                          <Icon name={copiedID === "cli-evolve" ? "check" : "copy"} />
+                          <span>{copiedID === "cli-evolve" ? t.copied : t.copy}</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="cli-cmd-row">
+                      <span className="eyebrow">{t.cliApplyLabel}</span>
+                      <div className="cli-cmd-line">
+                        <code className="mono">{buildCliApplyCommand(selected.linked_job_id || "<job-id>")}</code>
+                        <button
+                          type="button"
+                          className="ghost-button xs"
+                          onClick={() => void handleCopy("cli-apply", buildCliApplyCommand(selected.linked_job_id || "<job-id>"))}
+                        >
+                          <Icon name={copiedID === "cli-apply" ? "check" : "copy"} />
+                          <span>{copiedID === "cli-apply" ? t.copied : t.copy}</span>
+                        </button>
+                      </div>
+                      <div className="cli-cmd-line">
+                        <code className="mono">{buildCliRollbackCommand(selected.linked_job_id || "<job-id>")}</code>
+                        <button
+                          type="button"
+                          className="ghost-button xs"
+                          onClick={() => void handleCopy("cli-rollback", buildCliRollbackCommand(selected.linked_job_id || "<job-id>"))}
+                        >
+                          <Icon name={copiedID === "cli-rollback" ? "check" : "copy"} />
+                          <span>{copiedID === "cli-rollback" ? t.copied : t.copy}</span>
+                        </button>
+                      </div>
+                    </div>
                     <div className="form-actions">
                       <button
                         type="button"
@@ -1018,7 +1444,7 @@ export function SignalsWorkbench({
                           <button
                             type="button"
                             className="secondary-button xs"
-                            onClick={() => onOpenTrace(tid, selected.agent_id)}
+                            onClick={() => onOpenTrace(tid, selected.agent_id, tid === selected.latest_trace_id ? selected.sample_span_id : undefined)}
                           >
                             {t.inspectTrace}
                           </button>

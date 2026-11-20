@@ -304,6 +304,7 @@ export function TraceExplorer({
   workspace,
   initialAgentID,
   initialTraceID,
+  initialSpanID,
   initialView = "traces",
   onSelectTrace,
   onAnalysisStarted,
@@ -315,14 +316,19 @@ export function TraceExplorer({
   workspace: WorkspaceData;
   initialAgentID?: string;
   initialTraceID?: string;
+  initialSpanID?: string;
   initialView?: "traces" | "signals";
-  onSelectTrace: (agentID: string, traceID?: string) => void;
+  onSelectTrace: (agentID: string, traceID?: string, spanID?: string) => void;
   onAnalysisStarted: (job: AnalysisJob) => void;
   onSwitchView?: (view: "traces" | "signals", agentID: string) => void;
   onOpenJobByID?: (jobID: string) => void;
   refreshVersion: string;
 }) {
   const t = copy[locale];
+  const detailFailedRef = useRef<string>(t.detailFailed);
+  detailFailedRef.current = t.detailFailed;
+  const initialSpanIDRef = useRef<string>(initialSpanID || "");
+  initialSpanIDRef.current = initialSpanID || "";
   const [view, setView] = useState<"traces" | "signals">(initialView);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<TraceFilter>("all");
@@ -370,6 +376,10 @@ export function TraceExplorer({
     () => sourceTraces.reduce((acc, item) => acc + (item.error_count > 0 ? 1 : 0), 0),
     [sourceTraces],
   );
+  const filteredErrors = useMemo(
+    () => filteredTraces.reduce((acc, item) => acc + (item.error_count > 0 ? 1 : 0), 0),
+    [filteredTraces],
+  );
 
   useEffect(() => {
     if (initialTraceID && selectedTraceID === initialTraceID) return;
@@ -410,14 +420,17 @@ export function TraceExplorer({
     void api.trace(selectedTraceID, controller.signal).then((nextDetail) => {
       if (!active) return;
       setDetail(nextDetail);
-      const firstUsefulSpan = preferredTraceSpan(buildTraceSemanticView(nextDetail.spans));
+      const linkedSpan = initialSpanIDRef.current
+        ? nextDetail.spans.find((s) => s.span_id === initialSpanIDRef.current)
+        : undefined;
+      const firstUsefulSpan = linkedSpan ?? preferredTraceSpan(buildTraceSemanticView(nextDetail.spans));
       setSelectedSpanID(firstUsefulSpan?.span_id ?? nextDetail.spans[0]?.span_id ?? "");
       const detailShell = document.getElementById("selected-trace-detail");
       if (detailShell) detailShell.scrollTop = 0;
     }).catch((cause) => {
       if (!active) return;
       setDetail(null);
-      setDetailError(cause instanceof Error ? cause.message : t.detailFailed);
+      setDetailError(cause instanceof Error ? cause.message : detailFailedRef.current);
     }).finally(() => {
       if (active) setDetailLoading(false);
     });
@@ -425,7 +438,14 @@ export function TraceExplorer({
       active = false;
       controller.abort();
     };
-  }, [view, selectedTraceID, detailRequestVersion, t.detailFailed, refreshVersion]);
+  }, [view, selectedTraceID, detailRequestVersion, refreshVersion]);
+
+  useEffect(() => {
+    if (!initialSpanID || !detail) return;
+    if (detail.spans.some((s) => s.span_id === initialSpanID)) {
+      setSelectedSpanID(initialSpanID);
+    }
+  }, [initialSpanID, detail]);
 
   const switchView = (nextView: "traces" | "signals") => {
     setView(nextView);
@@ -533,8 +553,8 @@ export function TraceExplorer({
               <strong className="mono">{filteredTraces.length}</strong>
               <span>{t.traces}</span>
             </span>
-            <span className={totalErrors > 0 ? "metric-pill error" : "metric-pill"}>
-              <strong className="mono">{totalErrors}</strong>
+            <span className={filteredErrors > 0 ? "metric-pill error" : "metric-pill"}>
+              <strong className="mono">{filteredErrors}</strong>
               <span>{t.errors}</span>
             </span>
           </div>
@@ -555,7 +575,7 @@ export function TraceExplorer({
             agentID={agentID}
             query={query}
             refreshVersion={refreshVersion}
-            onOpenTrace={(traceID, targetAgentID) => onSelectTrace(targetAgentID ?? agentID, traceID)}
+            onOpenTrace={(traceID, targetAgentID, spanID) => onSelectTrace(targetAgentID ?? agentID, traceID, spanID)}
             onAnalysisStarted={onAnalysisStarted}
             onOpenJobByID={onOpenJobByID}
           />
@@ -685,6 +705,7 @@ export function TraceExplorer({
                 detail={detail}
                 locale={locale}
                 selectedSpanID={selectedSpanID}
+                linkedSpanID={initialSpanID}
                 onSelectSpan={setSelectedSpanID}
                 onAnalysisStarted={onAnalysisStarted}
                 onBack={() => setMobileDetailOpen(false)}
@@ -702,6 +723,7 @@ function TraceDetailWorkbench({
   detail,
   locale,
   selectedSpanID,
+  linkedSpanID,
   onSelectSpan,
   onBack,
   onAnalysisStarted,
@@ -710,13 +732,24 @@ function TraceDetailWorkbench({
   detail: TraceDetail;
   locale: Locale;
   selectedSpanID: string;
+  linkedSpanID?: string;
   onSelectSpan: (spanID: string) => void;
   onBack: () => void;
   onAnalysisStarted: (job: AnalysisJob) => void;
   agentName: string;
 }) {
   const t = copy[locale];
-  const [lens, setLens] = useState<TraceLens>("agent");
+  const semanticView = useMemo(() => buildTraceSemanticView(detail.spans), [detail.spans]);
+  const [lens, setLens] = useState<TraceLens>(() => {
+    if (
+      linkedSpanID
+      && detail.spans.some((s) => s.span_id === linkedSpanID)
+      && !buildTraceSemanticView(detail.spans).agentSteps.some((s) => s.span.span_id === linkedSpanID)
+    ) {
+      return "raw";
+    }
+    return "agent";
+  });
   const [stepLimit, setStepLimit] = useState(TRACE_STEP_PAGE_SIZE);
   const [collapsedSpans, setCollapsedSpans] = useState<Set<string>>(() => new Set());
   const [investigating, setInvestigating] = useState(false);
@@ -725,7 +758,6 @@ function TraceDetailWorkbench({
   const investigationKey = useRef("");
 
   const spansByID = useMemo(() => new Map(detail.spans.map((span) => [span.span_id, span])), [detail.spans]);
-  const semanticView = useMemo(() => buildTraceSemanticView(detail.spans), [detail.spans]);
   const visible = useMemo(() => boundedTraceSteps(semanticView, lens, stepLimit), [lens, semanticView, stepLimit]);
   const waterfallRows = useMemo(
     () => buildWaterfallRows(visible.steps, spansByID, collapsedSpans),

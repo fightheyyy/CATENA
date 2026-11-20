@@ -543,9 +543,13 @@ a:hover { text-decoration: underline; }
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-subtle);
   padding: 0 20px;
+  max-width: 100%;
+  overflow: hidden;
 }
 .module-subnav-head {
   max-width: 1360px;
+  width: 100%;
+  min-width: 0;
   margin: 0 auto;
   min-height: 46px;
   display: flex;
@@ -566,6 +570,7 @@ a:hover { text-decoration: underline; }
   gap: 4px;
   overflow-x: auto;
   max-width: 100%;
+  min-width: 0;
 }
 .module-tab {
   position: relative;
@@ -2690,6 +2695,10 @@ textarea { resize: vertical; line-height: 1.5; }
   border-radius: 4px;
   background: var(--accent-soft);
   color: var(--accent);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .signal-row-counts {
   display: flex;
@@ -2985,14 +2994,89 @@ textarea { resize: vertical; line-height: 1.5; }
 }
 .triage-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 
-/* Coding Agent Context Bridge */
-.cli-bridge-panel {
+/* Coding Agent Context Bridge & Auto-Evolve Drawer */
+.cli-bridge-panel,
+.evolve-drawer {
   padding: 14px;
   border-radius: var(--radius-md);
   border: 1px solid var(--accent-border);
   background: var(--bg-subtle);
   display: grid;
   gap: 10px;
+}
+.evolve-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.evolve-case-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.evolve-case-tabs .pill-btn {
+  gap: 6px;
+}
+.evolve-case-tabs code {
+  font-size: 11px;
+  opacity: 0.8;
+}
+.evolve-draft-editor {
+  display: grid;
+  gap: 10px;
+}
+.evolve-verifier-summary {
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  display: grid;
+  gap: 4px;
+}
+.evolve-verifier-summary p {
+  font-size: 12.5px;
+  color: var(--text-primary);
+  margin: 0;
+  white-space: pre-wrap;
+}
+.evolve-run-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.evolve-run-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cli-cmd-row {
+  display: grid;
+  gap: 4px;
+}
+.cli-cmd-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  min-width: 0;
+}
+.cli-cmd-line code {
+  font-size: 11.5px;
+  color: var(--text-primary);
+  overflow-x: auto;
+  white-space: nowrap;
+  min-width: 0;
+}
+.delivery-cli-box {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
 }
 .bridge-head {
   display: flex;
@@ -3136,8 +3220,9 @@ textarea { resize: vertical; line-height: 1.5; }
     max-width: 100%;
   }
 
-  .module-subnav { padding: 0 12px; }
-  .module-subnav-head { min-height: 42px; gap: 6px; }
+  .module-subnav { padding: 0 12px; max-width: 100%; overflow: hidden; }
+  .module-subnav-head { min-height: 42px; gap: 6px; max-width: 100%; min-width: 0; }
+  .module-tabs { width: 100%; max-width: 100%; min-width: 0; overflow-x: auto; }
   .module-tab { height: 38px; padding: 0 8px; font-size: 12px; }
   .page { padding: 12px 12px 24px; gap: 12px; }
 
@@ -3157,7 +3242,16 @@ textarea { resize: vertical; line-height: 1.5; }
     grid-template-columns: minmax(0, 1fr) 72px 54px;
     gap: 6px;
   }
+  .waterfall-ruler {
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .ruler-scale {
+    gap: 6px;
+    white-space: nowrap;
+  }
   .ruler-scale span:nth-child(2) { display: none; }
+  .evolve-controls-grid { grid-template-columns: 1fr; }
   .mobile-detail-bar { padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); }
 
   /* Mobile Collapsible Analysis History (Test 14: summary visible above y < 650) */

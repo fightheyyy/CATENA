@@ -18,20 +18,28 @@ export const routePaths = {
 } as const;
 
 export type Route = keyof typeof routePaths;
-export type EvidenceSelection = { agentID?: string; traceID?: string; jobID?: string };
+export type EvidenceSelection = { agentID?: string; traceID?: string; spanID?: string; jobID?: string };
 
 export function readNavigation(location: { pathname: string; search: string }) {
   const matched = (Object.keys(routePaths) as Route[]).find((key) => routePaths[key] === location.pathname) ?? (location.pathname === "/evolution" ? "evolution" : "home");
   const query = new URLSearchParams(location.search);
   const route = matched === "home" && !query.has("job") ? "traces"
     : matched === "assistant" || (matched === "evolution" && query.has("agent") && !query.has("job")) ? "studio" : matched;
-  return { route, agentID: query.get("agent") || "", traceID: query.get("trace") || "", jobID: query.get("job") || "" };
+  const spanID = query.get("span") || "";
+  return {
+    route,
+    agentID: query.get("agent") || "",
+    traceID: query.get("trace") || "",
+    jobID: query.get("job") || "",
+    ...(spanID ? { spanID } : {}),
+  };
 }
 
 export function navigationURL(route: Route, selection: EvidenceSelection = {}) {
   const query = new URLSearchParams();
   if (selection.agentID && ["home", "agents", "assistant", "traces", "signals", "evolution", "studio", "reports"].includes(route)) query.set("agent", selection.agentID);
   if (selection.traceID && route === "traces") query.set("trace", selection.traceID);
+  if (selection.spanID && route === "traces" && selection.traceID) query.set("span", selection.spanID);
   if (selection.jobID && ["home", "issues", "evolution", "versions", "reports"].includes(route)) query.set("job", selection.jobID);
   return routePaths[route === "assistant" ? "studio" : route] + (query.size ? `?${query}` : "");
 }

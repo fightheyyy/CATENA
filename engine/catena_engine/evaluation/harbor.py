@@ -102,8 +102,9 @@ class HarborEvaluator:
         from harbor.models.trial.config import AgentConfig, EnvironmentConfig, TaskConfig
         from harbor.models.trial.paths import TrialPaths
 
+        from .adapters import adapter_for_candidate
         from .dsh_agent import CREDENTIALS
-        from .evidence import read_deliverables, read_trajectory
+        from .evidence import count_nonzero_command_exits, read_deliverables, read_trajectory
 
         case = self.cases[case_id]
         if task_digest(case.path) != case.sha256:
@@ -116,7 +117,7 @@ class HarborEvaluator:
             )
         }
         # No default/shared provider: use the owner model, pinned runtime and low effort.
-        agent = "catena_engine.evaluation.dsh_agent:DSHAgent"
+        agent = adapter_for_candidate(candidate)
         config = JobConfig(
             job_name=trial_id,
             jobs_dir=self.output,
@@ -176,8 +177,7 @@ class HarborEvaluator:
                 artifact_dir=directory.relative_to(self.output).as_posix(),
                 cost_usd=cost,
                 tool_calls=tool_calls,
-                # ATIF does not promise per-shell exit codes, especially inside custom tools.
-                nonzero_command_exits=None,
+                nonzero_command_exits=count_nonzero_command_exits(trajectory),
                 result_sha256=hashlib.sha256(paths.result_path.read_bytes()).hexdigest(),
                 deliverables=deliverables,
             )

@@ -11,7 +11,17 @@ import uuid
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from .contracts import DSH_PROMPT, RESULT_SCHEMA, SCHEMA, Budget, Candidate, Context, OptimizationError, safe_id
+from .contracts import (
+    DSH_PROMPT,
+    RESULT_SCHEMA,
+    SCHEMA,
+    Budget,
+    Candidate,
+    Context,
+    OptimizationError,
+    detect_harness,
+    safe_id,
+)
 from .evaluation.evidence import render_trajectory
 from .evaluation.harbor import HarborCase, HarborEvaluator
 from .protocol import InvalidRequest, _model_config
@@ -59,10 +69,16 @@ def candidate(value, baseline, inherited=None, *, parent_id=None, algorithm="har
             raise OptimizationError("invalid or duplicate candidate file")
         files[item["path"]] = item["content"]
         seen.add(item["path"])
-    if (DSH_PROMPT in files) != (DSH_PROMPT in baseline.files):
+    if detect_harness(files) != detect_harness(baseline.files):
         raise OptimizationError("candidate cannot change target harness")
     if any(
-        p in files for p in (".agents/skills/harness-improvement/SKILL.md", ".agents/skills/trace-analysis/SKILL.md")
+        p in files
+        for p in (
+            ".agents/skills/harness-improvement/SKILL.md",
+            ".agents/skills/trace-analysis/SKILL.md",
+            ".claude/skills/harness-improvement/SKILL.md",
+            ".claude/skills/trace-analysis/SKILL.md",
+        )
     ) or any(p.read_text() in files.values() for p in (SKILL, SKILL.parent.parent / "trace-analysis/SKILL.md")):
         raise OptimizationError("The internal analysis Skill cannot be installed in a target harness")
     return Candidate(files, (parent_id or baseline.id,), algorithm, value["text"])
@@ -116,6 +132,13 @@ class Experiment:
             "candidate_id": trial.candidate_id,
             "trajectory": render_trajectory(trial.trajectory, 50000),
             "deliverables": trial.deliverables,
+            "telemetry": {
+                "tool_calls": trial.tool_calls,
+                "nonzero_command_exits": trial.nonzero_command_exits,
+                "seconds": trial.seconds,
+                "input_tokens": trial.input_tokens,
+                "output_tokens": trial.output_tokens,
+            },
         }
 
     def usage(self):
@@ -146,6 +169,9 @@ class Experiment:
         archive: list[ArchiveEntry] = []
         prior_observations: list[dict] = []
 
+        harness = detect_harness(ctx.baseline.files)
+        mode = "dsh-optimize" if harness == "dsh" else "coding-agent-optimize"
+
         for round_index in range(1, total_rounds + 1):
             parent = select_parent_for_round(self.strategy, ctx.baseline, candidates_by_id, archive)
             round_payload = build_round_payload(
@@ -167,35 +193,51 @@ class Experiment:
             self.agent_turns += 1
             round_dir = self.output / "agent" if total_rounds == 1 else self.output / f"agent-round-{round_index}"
             reply = self.runtime.run(
-                prompt, self.remaining(), None, round_dir, self.cancelled, mode="dsh-optimize",
+                prompt, self.remaining(), None, round_dir, self.cancelled, mode=mode,
             )
             self.reply = reply
             self.replies.append(reply)
             proposal = reply["value"]
-            if (
-                not isinstance(proposal, dict)
-                or not {"text", "personaPrefix"} <= set(proposal)
-                or set(proposal) - {"text", "personaPrefix", "skills"}
-                or not isinstance(proposal.get("skills", []), list)
-            ):
-                raise OptimizationError("DSH optimizer must return text and personaPrefix")
             algo = "harness-improvement-skill" if self.strategy.name == "single-shot" else f"rsi-{self.strategy.name}"
-            proposed = candidate(
-                {
-                    "text": proposal["text"],
-                    "files": [
-                        {"path": DSH_PROMPT, "content": json.dumps({"personaPrefix": proposal["personaPrefix"]}, ensure_ascii=False)},
-                        *proposal.get("skills", []),
-                    ],
-                },
-                ctx.baseline,
-                inherited=parent.files,
-                parent_id=parent.id,
-                algorithm=algo,
-            )
+            if harness == "dsh":
+                if (
+                    not isinstance(proposal, dict)
+                    or not {"text", "personaPrefix"} <= set(proposal)
+                    or set(proposal) - {"text", "personaPrefix", "skills"}
+                    or not isinstance(proposal.get("skills", []), list)
+                ):
+                    raise OptimizationError("DSH optimizer must return text and personaPrefix")
+                proposed = candidate(
+                    {
+                        "text": proposal["text"],
+                        "files": [
+                            {"path": DSH_PROMPT, "content": json.dumps({"personaPrefix": proposal["personaPrefix"]}, ensure_ascii=False)},
+                            *proposal.get("skills", []),
+                        ],
+                    },
+                    ctx.baseline,
+                    inherited=parent.files,
+                    parent_id=parent.id,
+                    algorithm=algo,
+                )
+            else:
+                if (
+                    not isinstance(proposal, dict)
+                    or set(proposal) != {"text", "files"}
+                    or not isinstance(proposal.get("files"), list)
+                    or not proposal["files"]
+                ):
+                    raise OptimizationError("Coding-agent optimizer must return text and non-empty files")
+                proposed = candidate(
+                    proposal,
+                    ctx.baseline,
+                    inherited=parent.files,
+                    parent_id=parent.id,
+                    algorithm=algo,
+                )
             if proposed.content_sha256 in seen_hashes:
                 if round_index == 1:
-                    raise OptimizationError("DSH proposal did not change the baseline")
+                    raise OptimizationError("Proposal did not change the baseline")
                 # Subsequent reflection round converged to an already explored candidate; stop early.
                 break
             seen_hashes.add(proposed.content_sha256)
@@ -232,11 +274,29 @@ class Experiment:
                     ),
                 }
             )
+        def _passed(rewards: dict) -> bool:
+            return bool(rewards) and all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in rewards.values()
+            )
+
+        train_comparison = next((c for c in comparisons if not c["held_out"]), None)
+        regressed_cases = sum(1 for c in comparisons if c["regressed_metrics"])
+        regression_summary = {
+            "total_cases": len(comparisons),
+            "held_out_cases": sum(1 for c in comparisons if c["held_out"]),
+            "passed_cases": sum(1 for c in comparisons if _passed(c["candidate"].get("rewards", {}))),
+            "regressed_cases": regressed_cases,
+            "zero_regressions": regressed_cases == 0,
+            "candidate_passes_train": bool(
+                train_comparison and _passed(train_comparison["candidate"].get("rewards", {}))
+            ),
+        }
         return {
             "schema": RESULT_SCHEMA,
             "request_id": ctx.request_id,
             "status": "completed",
             "decision": "review_required",
+            "harness": harness,
             "evidence_refs": list(ctx.evidence_refs),
             "baseline_id": ctx.baseline.id,
             "baseline": ctx.baseline.to_dict(),
@@ -245,6 +305,7 @@ class Experiment:
             "pareto_frontier": [entry.candidate_id for entry in annotated_archive if entry.pareto_frontier],
             "attribution": frozen.notes,
             "compare": comparisons,
+            "regression_summary": regression_summary,
             "validation_case_ids": validation,
             "usage": self.usage(),
             "trials": [trial_summary(t) for t in self.trials],
@@ -299,8 +360,8 @@ def parse(payload: dict):
         raise OptimizationError("unknown budget field")
     budget = Budget(**limits)
     cases = payload.get("validation_case_ids", [])
-    if not isinstance(cases, list) or len(cases) > 4:
-        raise OptimizationError("at most four validation Cases are allowed")
+    if not isinstance(cases, list) or len(cases) > 16:
+        raise OptimizationError("at most sixteen validation Cases are allowed")
     cases = [safe_id(value) for value in cases]
     if len(set(cases)) != len(cases) or context.case_id in cases:
         raise OptimizationError("validation Cases must be distinct from optimization Case")
@@ -333,18 +394,23 @@ def run_payload(payload: dict, cancelled=None) -> dict:
         raise OptimizationError("invalid administrator Case manifest")
     required = [context.case_id, *validation]
     hashes = payload.get("case_hashes", {})
-    if DSH_PROMPT in context.baseline.files and (
+    if (
         not validation or not isinstance(hashes, dict) or set(hashes) != set(required)
         or any(not isinstance(value, str) or len(value) != 64 for value in hashes.values())
         or len(set(hashes.values())) != len(required) or not payload.get("dataset_id")
     ):
-        raise OptimizationError("DSH optimization requires a frozen dataset with independent validation")
+        raise OptimizationError("Optimization requires a frozen dataset with independent validation")
 
     cases = {}
     for case_id in required:
         if case_id not in manifest:
             raise OptimizationError("Case is not registered by the operator")
         value = manifest[case_id]
+        from .workflow_harness import execution
+
+        identity = execution.get()
+        if value.get("owner") is not None and (identity is None or value["owner"] != identity[0]):
+            raise OptimizationError("Case is not registered for this owner")
         if (
             not isinstance(value, dict)
             or not isinstance(value.get("confirmed_by"), str)
@@ -380,6 +446,7 @@ def run_payload(payload: dict, cancelled=None) -> dict:
             "trials": [trial_summary(t) for t in services.trials],
         }
     result["experiment_id"] = output.name
+    result["harness"] = detect_harness(context.baseline.files)
     result["case_confirmations"] = {name: manifest[name]["confirmed_by"] for name in cases}
     result["case_fingerprints"] = {name: case.sha256 for name, case in cases.items()}
     result["case_artifacts"] = {name: list(case.artifacts) for name, case in cases.items()}

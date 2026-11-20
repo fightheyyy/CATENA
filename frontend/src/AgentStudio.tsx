@@ -3,13 +3,16 @@ import { api } from "./api";
 import { Icon } from "./Icons";
 import type { AnalysisJob, AnalysisModelSettings, StudioAgent, WorkspaceData } from "./types";
 
-const emptyAgent = (): StudioAgent => ({
+const emptyAgent = (locale: "zh" | "en"): StudioAgent => ({
   id: "",
   revision: 0,
   name: "",
   description: "",
   model: "",
-  system_prompt: "根据目标 Agent 的运行记录找出失败原因，引用具体证据，说明仍需验证的假设。用中文报告结论。",
+  system_prompt:
+    locale === "zh"
+      ? "根据目标 Agent 的运行记录找出失败原因，引用具体证据，说明仍需验证的假设。用中文报告结论。"
+      : "Investigate the target Agent's execution traces to identify root causes, cite specific evidence, and list remaining hypotheses to verify. Report findings in English.",
   skills: [],
   tools: ["list_traces", "get_trace"],
   workflow: "investigate",
@@ -34,7 +37,7 @@ export function AgentStudio({
 }) {
   const zh = locale === "zh";
   const [agents, setAgents] = useState<StudioAgent[]>([]);
-  const [draft, setDraft] = useState<StudioAgent>(emptyAgent);
+  const [draft, setDraft] = useState<StudioAgent>(() => emptyAgent(locale));
   const [model, setModel] = useState<AnalysisModelSettings | null>(null);
   const [tab, setTab] = useState("general");
   const [error, setError] = useState("");
@@ -47,8 +50,20 @@ export function AgentStudio({
   const [workflowID, setWorkflowID] = useState("");
   const [workflowState, setWorkflowState] = useState("");
 
-  const saved = agents.find((agent) => agent.id === draft.id);
-  const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
+  useEffect(() => {
+    setDraft((current) => {
+      if (current.id) return current;
+      const otherLocale = locale === "zh" ? "en" : "zh";
+      if (JSON.stringify(current) === JSON.stringify(emptyAgent(otherLocale))) {
+        return emptyAgent(locale);
+      }
+      return current;
+    });
+  }, [locale]);
+
+  const saved = draft.id ? agents.find((agent) => agent.id === draft.id) : undefined;
+  const baseline = saved ?? emptyAgent(locale);
+  const dirty = JSON.stringify(baseline) !== JSON.stringify(draft);
   const connections = workspace.agents.filter((agent) => agent.registered);
   const sourceID = connections.find((agent) => agent.agent_id === source)?.agent_id ?? connections[0]?.agent_id ?? "";
   const traces = workspace.traces.filter((item) => item.agent_id === sourceID);
@@ -148,7 +163,7 @@ export function AgentStudio({
           type="button"
           className="primary-button compact"
           onClick={() => {
-            setDraft(emptyAgent());
+            setDraft(emptyAgent(locale));
             setTab("general");
             setShowRun(false);
             setError("");
@@ -551,7 +566,11 @@ export function AgentStudio({
 
             <footer className="studio-save-bar">
               <span className="muted-meta mono">
-                {dirty ? (zh ? "● 未保存修改" : "● Unsaved changes") : (zh ? `已保存 · v${draft.revision}` : `Saved · v${draft.revision}`)}
+                {dirty
+                  ? (zh ? "● 未保存修改" : "● Unsaved changes")
+                  : draft.id
+                    ? (zh ? `已保存 · v${draft.revision}` : `Saved · v${draft.revision}`)
+                    : (zh ? "新建策略草稿" : "New draft")}
               </span>
               <button className="primary-button compact" disabled={busy || !draft.name.trim() || !dirty}>
                 {zh ? "保存分析 Agent" : "Save analysis Agent"}

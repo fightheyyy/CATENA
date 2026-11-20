@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 import { canonicalString, type CanonicalEventGraph, type CanonicalNode, type CanonicalTrace } from "./canonical.js";
 
@@ -88,6 +90,26 @@ function spanKind(node: CanonicalNode): number {
   return node.kind === "model" || node.kind === "retry" ? 3 : 1;
 }
 
+function activeVersion(): Record<string, string> {
+  let version = process.env.OPENFLYWHEEL_CONFIG_VERSION?.trim() ?? "";
+  let sha256 = process.env.OPENFLYWHEEL_CONFIG_SHA256?.trim() ?? "";
+  try {
+    let directory = resolve(process.cwd());
+    while (!version || !sha256) {
+      try {
+        const record = JSON.parse(readFileSync(join(directory, ".openflywheel", "active-version.json"), "utf8"));
+        if (!version && typeof record.version_id === "string") version = record.version_id;
+        if (!sha256 && typeof record.content_sha256 === "string") sha256 = record.content_sha256;
+        break;
+      } catch { /* An absent or invalid record must never block trace export. */ }
+      const parent = dirname(directory);
+      if (parent === directory) break;
+      directory = parent;
+    }
+  } catch { /* Telemetry fails open. */ }
+  return { "openflywheel.config.version": version, "openflywheel.config.sha256": sha256 };
+}
+
 export function traceToOTLP(graph: CanonicalEventGraph, trace: CanonicalTrace): OTLPTracePayload {
   const spanIds = new Map<string, string>();
   for (const node of trace.nodes) {
@@ -126,6 +148,7 @@ export function traceToOTLP(graph: CanonicalEventGraph, trace: CanonicalTrace): 
             "telemetry.sdk.name": "catena-runtime",
             "telemetry.sdk.language": graph.runtime === "codex" ? "typescript" : "python",
             "telemetry.sdk.version": OPENFLYWHEEL_RUNTIME_VERSION,
+            ...activeVersion(),
           }),
         },
         scopeSpans: [

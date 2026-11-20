@@ -2,16 +2,22 @@ import type { StudioAgent, FlywheelRun, DatasetVersion } from "./types";
 import type {
   ApiToken,
   AgentTraceWindow,
+  CaseDraft,
+  ConfirmCasesResponse,
   DetectorRule,
+  EvolveSignalRequest,
+  EvolveSignalResponse,
   RegisteredAgent,
   RegisteredAgentConnection,
   AnalysisJob,
   AnalysisModelSettings,
   Session,
+  SignalCaseDraftResponse,
   SignalDetector,
   SignalStateRecord,
   SignalTriageStatus,
   SignalsResponse,
+  TargetHarness,
   TraceDetail,
   TraceSummary,
   WorkspaceData,
@@ -119,6 +125,22 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ status, note }),
     }),
+  draftSignalCase: (signalID: string, harness?: TargetHarness) =>
+    request<SignalCaseDraftResponse>(`/v1/signals/${encodeURIComponent(signalID)}/draft-case`, {
+      method: "POST",
+      body: JSON.stringify(harness ? { harness } : {}),
+    }),
+  confirmCases: (cases: CaseDraft[]) =>
+    request<ConfirmCasesResponse>("/v1/cases/confirm", {
+      method: "POST",
+      body: JSON.stringify({ cases }),
+    }),
+  evolveSignal: (signalID: string, body: EvolveSignalRequest, idempotencyKey?: string) =>
+    request<EvolveSignalResponse>(`/v1/signals/${encodeURIComponent(signalID)}/evolve`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey ?? crypto.randomUUID() },
+      body: JSON.stringify(body),
+    }),
   detectors: (signal?: AbortSignal) =>
     request<{ detectors: SignalDetector[] }>("/v1/detectors", { signal }),
   createDetector: (input: { name: string; severity: string; description?: string; rule: DetectorRule }) =>
@@ -200,17 +222,29 @@ export const api = {
   startImprovementJob: async (
     analysisJobID: string,
     datasetID: string,
-    baseline: string,
+    baseline: string | Record<string, string>,
     idempotencyKey: string,
-    strategyOptions?: { strategy?: string; maxRounds?: number; guidance?: string },
+    strategyOptions?: { strategy?: string; maxRounds?: number; guidance?: string; harness?: TargetHarness },
   ) => {
+    let baselineFiles: Record<string, string>;
+    if (typeof baseline === "string") {
+      if (strategyOptions?.harness === "codex") {
+        baselineFiles = { "AGENTS.md": baseline };
+      } else if (strategyOptions?.harness === "claude-code") {
+        baselineFiles = { "CLAUDE.md": baseline };
+      } else {
+        baselineFiles = { "dsh-system-prompt.json": JSON.stringify({ personaPrefix: baseline }) };
+      }
+    } else {
+      baselineFiles = baseline;
+    }
     const options: Record<string, unknown> = {
       dataset_id: datasetID,
-      baseline: { "dsh-system-prompt.json": JSON.stringify({ personaPrefix: baseline }) },
+      baseline: baselineFiles,
     };
     const strategy = strategyOptions?.strategy;
     if (strategy && strategy !== "single-shot") {
-      const rounds = Math.max(2, Math.min(4, strategyOptions?.maxRounds ?? 2));
+      const rounds = Math.max(1, Math.min(4, strategyOptions?.maxRounds ?? 3));
       options.strategy = strategy;
       options.budget = { agent_turns: rounds, trials: 1 + rounds + 4 };
     }

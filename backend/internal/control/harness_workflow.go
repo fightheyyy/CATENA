@@ -133,10 +133,10 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 	var turn workflowTurn
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*1024*1024)).Decode(&turn) != nil ||
 		len(turn.Prompt) == 0 || len(turn.Prompt) > 1_000_000 ||
-		((turn.Callback != "" || turn.Profile != "dsh-optimize") &&
+		((turn.Callback != "" || !isOptimizeProfile(turn.Profile)) &&
 			(len(turn.Callback) != 32 || !safeRuntimeID.MatchString(turn.Callback))) ||
 		turn.Timeout < 1 || turn.Timeout > 1800 ||
-		(turn.Profile != access.kind && !(access.kind == "improve" && turn.Profile == "dsh-optimize")) {
+		(turn.Profile != access.kind && !(access.kind == "improve" && isOptimizeProfile(turn.Profile))) {
 		writeProblem(w, 400, "invalid workflow turn")
 		return
 	}
@@ -374,6 +374,10 @@ func (s *HTTPServer) workflowTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, out)
+}
+
+func isOptimizeProfile(profile string) bool {
+	return profile == "dsh-optimize" || profile == "coding-agent-optimize"
 }
 
 func workflowAllows(kind, tool string) bool {

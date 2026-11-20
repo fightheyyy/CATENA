@@ -7,6 +7,7 @@ import type {
   SignalStage,
   SignalTrendBucket,
   SignalsResponse,
+  TargetHarness,
   TraceSummary,
 } from "./types";
 
@@ -280,6 +281,69 @@ export function deriveFallbackSignals(
 export function buildCliPullCommand(signalID: string, origin: string): string {
   const cleanOrigin = origin.replace(/\/+$/, "");
   return `openflywheel-cli pull ${signalID} --url '${cleanOrigin}'`;
+}
+
+export function buildCliEvolveCommand(signalID: string): string {
+  return `openflywheel-cli evolve ${signalID} --yes --wait`;
+}
+
+export function buildCliApplyCommand(jobID: string): string {
+  return `openflywheel-cli apply ${jobID} --adopt`;
+}
+
+export function buildCliRollbackCommand(jobID: string): string {
+  return `openflywheel-cli rollback ${jobID}`;
+}
+
+export function inferTargetHarness(
+  agent?: Pick<AgentSummary, "runtime_kind" | "display_name" | "agent_id"> | null,
+): TargetHarness {
+  const probe = `${agent?.runtime_kind ?? ""} ${agent?.display_name ?? ""} ${agent?.agent_id ?? ""}`.toLocaleLowerCase();
+  if (probe.includes("claude")) return "claude-code";
+  if (probe.includes("dsh")) return "dsh";
+  if (probe.includes("codex")) return "codex";
+  return "codex";
+}
+
+export function defaultBaselineForHarness(harness: TargetHarness): { filePath: string; content: string } {
+  switch (harness) {
+    case "claude-code":
+      return {
+        filePath: "CLAUDE.md",
+        content: "# Claude Code Instructions\n\nFollow repository conventions, verify tools before retrying, and report exact failure evidence.\n",
+      };
+    case "dsh":
+      return {
+        filePath: "dsh-system-prompt.json",
+        content: "Complete the supplied task faithfully.",
+      };
+    default:
+      return {
+        filePath: "AGENTS.md",
+        content: "# Agent Instructions\n\nFollow repository conventions, verify tools before retrying, and report exact failure evidence.\n",
+      };
+  }
+}
+
+export function buildBaselineMap(harness: TargetHarness, rawText: string): Record<string, string> {
+  if (harness === "claude-code") {
+    return { "CLAUDE.md": rawText };
+  }
+  if (harness === "dsh") {
+    const trimmed = rawText.trim();
+    if (trimmed.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+        if (parsed && typeof parsed.personaPrefix === "string" && Object.keys(parsed).length === 1) {
+          return { "dsh-system-prompt.json": JSON.stringify({ personaPrefix: parsed.personaPrefix }) };
+        }
+      } catch {
+        // fall through to wrapping rawText
+      }
+    }
+    return { "dsh-system-prompt.json": JSON.stringify({ personaPrefix: rawText }) };
+  }
+  return { "AGENTS.md": rawText };
 }
 
 export function buildCodingAgentPrompt(signal: FailureSignal, origin: string): string {

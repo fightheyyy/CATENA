@@ -20,6 +20,7 @@ type flywheelInput struct {
 	Objective          string            `json:"objective"`
 	Train              string            `json:"train_case_id"`
 	Validation         string            `json:"validation_case_id"`
+	RegressionCases    []string          `json:"regression_case_ids,omitempty"`
 	TrainExpected      string            `json:"train_expected"`
 	ValidationExpected string            `json:"validation_expected"`
 	Baseline           map[string]string `json:"baseline"`
@@ -36,60 +37,88 @@ type flywheelRun struct {
 	Followup    json.RawMessage `json:"followup_traces"`
 }
 
+type flywheelRunStore interface {
+	upsertFlywheelRun(ctx context.Context, id, owner, idempotencyKey string, rawInput []byte) (string, []byte, error)
+}
+
+func (s *PostgresStore) upsertFlywheelRun(ctx context.Context, id, owner, idempotencyKey string, rawInput []byte) (string, []byte, error) {
+	var saved []byte
+	err := s.db.QueryRowContext(ctx, `INSERT INTO flywheel_runs(id,owner_id,idempotency_key,input)
+		VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,idempotency_key) DO UPDATE SET id=flywheel_runs.id
+		RETURNING id,input`, id, owner, idempotencyKey, rawInput).Scan(&id, &saved)
+	return id, saved, err
+}
+
 func (s *HTTPServer) createFlywheel(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
-	store, ok := s.store.(*PostgresStore)
-	if !ok || s.traces == nil || s.analysisRuntime == nil || s.sandbox.Token == "" {
-		writeProblem(w, 503, "Flywheel requires PostgreSQL, traces, Engine and Brain configuration")
-		return
-	}
 	key := r.Header.Get("Idempotency-Key")
 	var input flywheelInput
-	if decodeJSON(w, r, &input) != nil || validateReplayIdempotencyKey(key) != nil ||
+	if decodeJSON(w, r, &input) != nil {
+		writeProblem(w, 400, "Supply trace, valid target baseline and two confirmed cases with expected outcomes")
+		return
+	}
+	id, ok := s.submitFlywheelRun(w, r, user, key, input)
+	if !ok {
+		return
+	}
+	writeJSON(w, 202, map[string]string{"id": id, "state": "accepted"})
+}
+
+func (s *HTTPServer) submitFlywheelRun(w http.ResponseWriter, r *http.Request, user *User, key string, input flywheelInput) (string, bool) {
+	runStore, hasRunStore := s.store.(flywheelRunStore)
+	if !hasRunStore || s.traces == nil || s.analysisRuntime == nil || s.sandbox.Token == "" {
+		writeProblem(w, 503, "Flywheel requires PostgreSQL, traces, Engine and Brain configuration")
+		return "", false
+	}
+	_, validBaseline := validTargetBaseline(input.Baseline)
+	if validateReplayIdempotencyKey(key) != nil ||
 		input.Train == input.Validation || !safeRuntimeID.MatchString(input.Train) || !safeRuntimeID.MatchString(input.Validation) ||
+		!validateRegressionCaseIDs(input.Train, input.Validation, input.RegressionCases) ||
 		input.TrainExpected == "" || input.ValidationExpected == "" || len(input.Objective) > 4000 ||
 		len(input.TrainExpected) > 4000 || len(input.ValidationExpected) > 4000 ||
 		(input.Strategy != "" && input.Strategy != "single-shot" && input.Strategy != "reflexion-multi-round" && input.Strategy != "gepa-pareto") ||
 		input.MaxRounds < 0 || input.MaxRounds > 4 || len(input.StrategyGuidance) > 4096 ||
-		!validDSHBaseline(input.Baseline) {
-		writeProblem(w, 400, "Supply trace, DSH baseline and two confirmed cases with expected outcomes")
-		return
+		!validBaseline {
+		writeProblem(w, 400, "Supply trace, valid target baseline and two confirmed cases with expected outcomes")
+		return "", false
 	}
 	trace, err := s.traces.GetTrace(r.Context(), traceOwnerID(user), input.TraceID)
 	if err != nil || trace.Summary.TraceID == "" {
 		writeProblem(w, 404, "Trace unavailable")
-		return
+		return "", false
 	}
 	owner := ""
 	if user != nil {
 		owner = user.ID
 	}
 	if input.AgentDefinitionID != "" {
-		raw, err := store.readAgentDefinition(r, owner, input.AgentDefinitionID)
+		pgStore, ok := s.store.(*PostgresStore)
+		if !ok {
+			writeProblem(w, 503, "Agent Studio requires PostgreSQL")
+			return "", false
+		}
+		raw, err := pgStore.readAgentDefinition(r, owner, input.AgentDefinitionID)
 		var definition AgentDefinition
 		if err != nil || json.Unmarshal(raw, &definition) != nil || definition.Workflow != "flywheel" {
 			writeProblem(w, 400, "Select an Agent Studio definition with the flywheel workflow")
-			return
+			return "", false
 		}
 	}
 	raw, _ := json.Marshal(input)
 	id := newID("flywheel")
-	var saved []byte
-	err = store.db.QueryRowContext(r.Context(), `INSERT INTO flywheel_runs(id,owner_id,idempotency_key,input)
-		VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,idempotency_key) DO UPDATE SET id=flywheel_runs.id
-		RETURNING id,input`, id, owner, key, raw).Scan(&id, &saved)
+	id, saved, err := runStore.upsertFlywheelRun(r.Context(), id, owner, key, raw)
 	if err != nil {
 		writeProblem(w, 503, "Flywheel unavailable")
-		return
+		return "", false
 	}
 	if !bytes.Equal(compactJSON(raw), compactJSON(saved)) {
 		writeProblem(w, 409, "Idempotency key input differs")
-		return
+		return "", false
 	}
-	writeJSON(w, 202, map[string]string{"id": id, "state": "accepted"})
+	return id, true
 }
 func compactJSON(raw []byte) []byte {
 	var value any
@@ -223,19 +252,25 @@ func (s *HTTPServer) advanceFlywheel(ctx context.Context, store *PostgresStore, 
 			return
 		}
 		opts := map[string]any{"dataset_id": dataset.ID, "baseline": input.Baseline}
+		if len(input.RegressionCases) > 0 {
+			opts["regression_case_ids"] = input.RegressionCases
+		}
 		if input.Strategy != "" {
 			opts["strategy"] = input.Strategy
 		}
 		if input.StrategyGuidance != "" {
 			opts["strategy_guidance"] = input.StrategyGuidance
 		}
-		if input.MaxRounds > 1 || (input.Strategy != "" && input.Strategy != "single-shot") {
-			rounds := input.MaxRounds
-			if rounds < 2 {
-				rounds = 2
+		harness, _ := validTargetBaseline(input.Baseline)
+		rounds := input.MaxRounds
+		if input.Strategy == "" || input.Strategy == "single-shot" {
+			if rounds < 1 {
+				rounds = 1
 			}
-			opts["budget"] = map[string]int{"agent_turns": rounds, "trials": 1 + rounds + 4}
+		} else if rounds < 2 {
+			rounds = 2
 		}
+		opts["budget"] = computeImprovementBudget(harness, input.Strategy, rounds, 1+len(input.RegressionCases))
 		options, _ := json.Marshal(opts)
 		var next AnalysisJob
 		err = s.invokeFlywheel(ctx, owner, id+"-improve", CreateAnalysisRequest{Pipeline: "improve", AnalysisJobID: analysis, Options: options}, s.createAnalysisJob, &next)
@@ -327,24 +362,110 @@ func (s *HTTPServer) linkFlywheelTrace(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, json.RawMessage(event))
 }
 
-var dshSkillPath = regexp.MustCompile(`^\.agents/skills/[a-z0-9]+(-[a-z0-9]+)*/SKILL\.md$`)
+var (
+	dshSkillPath    = regexp.MustCompile(`^\.agents/skills/([a-z0-9]+(-[a-z0-9]+)*)/SKILL\.md$`)
+	claudeSkillPath = regexp.MustCompile(`^\.claude/skills/([a-z0-9]+(-[a-z0-9]+)*)/SKILL\.md$`)
+)
 
-func validDSHBaseline(files map[string]string) bool {
-	if len(files) < 1 || len(files) > 32 {
+func isPlatformInternalSkill(name string) bool {
+	return name == "harness-improvement" || name == "trace-analysis"
+}
+
+func validateRegressionCaseIDs(train, validation string, regression []string) bool {
+	if len(regression) > 14 {
 		return false
 	}
-	var prompt map[string]string
-	if json.Unmarshal([]byte(files["dsh-system-prompt.json"]), &prompt) != nil || len(prompt) != 1 ||
-		strings.TrimSpace(prompt["personaPrefix"]) == "" || strings.Contains(prompt["personaPrefix"], "{{") {
-		return false
+	seen := map[string]bool{train: true, validation: true}
+	for _, id := range regression {
+		if !safeRuntimeID.MatchString(id) || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
+}
+
+func computeImprovementBudget(harness, strategy string, rounds, validationCaseCount int) map[string]int {
+	if rounds < 1 {
+		rounds = 1
+	}
+	if strategy != "" && strategy != "single-shot" && rounds < 2 {
+		rounds = 2
+	}
+	if validationCaseCount < 0 {
+		validationCaseCount = 0
+	}
+	budget := map[string]int{
+		"agent_turns": rounds,
+		"trials":      1 + rounds + 2*(1+validationCaseCount),
+	}
+	if harness == "codex" || harness == "claude-code" {
+		budget["seconds"] = 3600
+	}
+	return budget
+}
+
+func validTargetBaseline(files map[string]string) (string, bool) {
+	if len(files) < 1 || len(files) > 32 {
+		return "", false
+	}
+	harness := "codex"
+	if _, hasDSH := files["dsh-system-prompt.json"]; hasDSH {
+		harness = "dsh"
+	} else {
+		for path := range files {
+			if path == "CLAUDE.md" || strings.HasPrefix(path, ".claude/") {
+				harness = "claude-code"
+				break
+			}
+		}
+	}
+	if harness == "dsh" {
+		var prompt map[string]string
+		if json.Unmarshal([]byte(files["dsh-system-prompt.json"]), &prompt) != nil || len(prompt) != 1 ||
+			strings.TrimSpace(prompt["personaPrefix"]) == "" || strings.Contains(prompt["personaPrefix"], "{{") {
+			return "", false
+		}
 	}
 	total := 0
 	for path, content := range files {
-		if (path != "dsh-system-prompt.json" && !dshSkillPath.MatchString(path)) ||
-			strings.TrimSpace(content) == "" || len(content) > 32768 {
-			return false
+		if strings.TrimSpace(content) == "" || len(content) > 32768 {
+			return "", false
+		}
+		switch harness {
+		case "dsh":
+			if path != "dsh-system-prompt.json" {
+				matches := dshSkillPath.FindStringSubmatch(path)
+				if matches == nil || isPlatformInternalSkill(matches[1]) {
+					return "", false
+				}
+			}
+		case "claude-code":
+			if path != "CLAUDE.md" {
+				matches := claudeSkillPath.FindStringSubmatch(path)
+				if matches == nil || isPlatformInternalSkill(matches[1]) {
+					return "", false
+				}
+			}
+		case "codex":
+			if path != "AGENTS.md" {
+				matches := dshSkillPath.FindStringSubmatch(path)
+				if matches == nil || isPlatformInternalSkill(matches[1]) {
+					return "", false
+				}
+			}
+		default:
+			return "", false
 		}
 		total += len(content)
 	}
-	return total <= 128*1024
+	if total > 128*1024 {
+		return "", false
+	}
+	return harness, true
+}
+
+func validDSHBaseline(files map[string]string) bool {
+	harness, ok := validTargetBaseline(files)
+	return ok && harness == "dsh"
 }

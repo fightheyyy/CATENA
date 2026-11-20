@@ -9,6 +9,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .case_drafter import CaseConflictError, draft_case_from_signal, register_confirmed_cases
 from .contracts import OptimizationError, safe_id
 from .executions import Executions
 from .workflow_harness import dispatch_tool, execution
@@ -61,19 +62,42 @@ def create_server(address, token="", improvement_handler=None, receipt_root=None
                     )
                 elif self.path == "/v2/cases":
                     path = os.environ.get("OPENFLYWHEEL_CASES_MANIFEST")
-                    cases = json.loads(Path(path).read_text(encoding="utf-8")) if path else {}
-                    self._json(200, {"cases": [{"id": key} for key in cases]})
+                    cases = json.loads(Path(path).read_text(encoding="utf-8")) if path and Path(path).exists() else {}
+                    self._json(
+                        200,
+                        {
+                            "cases": [
+                                {
+                                    "id": key,
+                                    "harness": val.get("harness") if isinstance(val, dict) else None,
+                                    "role": val.get("role") if isinstance(val, dict) else None,
+                                    "source_signal_id": val.get("source_signal_id") if isinstance(val, dict) else None,
+                                    "regression_suite": val.get("regression_suite") if isinstance(val, dict) else None,
+                                    "title": val.get("title") if isinstance(val, dict) else None,
+                                }
+                                for key, val in cases.items()
+                                if isinstance(val, dict) and val.get("owner") in (None, self._owner())
+                            ]
+                        },
+                    )
                 elif self.path.startswith("/v2/cases/"):
                     from .evaluation.harbor import HarborCase
 
                     case_id = safe_id(self.path.rsplit("/", 1)[1])
                     manifest = os.environ.get("OPENFLYWHEEL_CASES_MANIFEST")
-                    value = json.loads(Path(manifest).read_text()).get(case_id) if manifest else None
-                    if not value or not str(value.get("confirmed_by", "")).strip():
+                    value = json.loads(Path(manifest).read_text()).get(case_id) if manifest and Path(manifest).exists() else None
+                    if not value or value.get("owner") not in (None, self._owner()) or not str(value.get("confirmed_by", "")).strip():
                         self._json(404, {"error": "Case is not registered and confirmed"})
                         return
                     task = HarborCase.load(value["path"], value["sha256"], value.get("artifacts", []))
-                    self._json(200, {"instruction": (task.path / "instruction.md").read_text(), "sha256": task.sha256})
+                    self._json(
+                        200,
+                        {
+                            "instruction": (task.path / "instruction.md").read_text(),
+                            "sha256": task.sha256,
+                            "harness": value.get("harness"),
+                        },
+                    )
                 elif self.path.startswith("/v2/executions/"):
                     status, result = executions.lookup(self._owner(), self.path.rsplit("/", 1)[1])
                     self._json(status, result)
@@ -110,6 +134,19 @@ def create_server(address, token="", improvement_handler=None, receipt_root=None
                 if self.path.startswith("/internal/harness/tool/"):
                     job, callback = self.path.removeprefix("/internal/harness/tool/").split("/")
                     self._json(200, dispatch_tool(owner, safe_id(job), safe_id(callback), payload))
+                elif self.path == "/v2/cases/draft":
+                    self._json(200, draft_case_from_signal(payload.get("signal"), payload.get("harness", "")))
+                elif self.path == "/v2/cases/register":
+                    manifest_path = os.environ.get("OPENFLYWHEEL_CASES_MANIFEST", "")
+                    self._json(
+                        200,
+                        register_confirmed_cases(
+                            payload.get("cases"),
+                            payload.get("confirmed_by", ""),
+                            manifest_path,
+                            owner,
+                        ),
+                    )
                 elif self.path in ("/v3/analyze", "/v3/improve"):
                     capability = payload.pop("harness_capability", "")
                     if not isinstance(capability, str):
@@ -148,6 +185,8 @@ def create_server(address, token="", improvement_handler=None, receipt_root=None
                 else:
                     self._json(404, {"error": "endpoint retired or unknown"})
 
+            except CaseConflictError:
+                self._json(409, {"error": "case already exists with different content"})
             except (OptimizationError, ValueError, TypeError):
                 self._json(400, {"error": "invalid pipeline request"})
             except Exception:

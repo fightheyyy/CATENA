@@ -69,7 +69,7 @@ func TestReviewRequiresIndependentComparison(t *testing.T) {
 	}
 	for _, mutation := range []string{`"valid":false`, `"phase":"probe"`, `"case_id":"foreign"`} {
 		raw := strings.Replace(string(comparisonFixture()), `"valid":true`, mutation, 1)
-		if hasComparison(json.RawMessage(raw), "candidate-version") {
+		if hasComparison(json.RawMessage(raw), "candidate-version", false) {
 			t.Fatal("invalid comparison accepted", mutation)
 		}
 	}
@@ -79,5 +79,35 @@ func TestReviewRequiresIndependentComparison(t *testing.T) {
 	h.ServeHTTP(out, httptest.NewRequest("POST", "/v1/analysis-jobs/unknown/reviews", strings.NewReader(`{"artifact_id":"artifact","decision":"adopt","reason":"check","reviewer":"forged"}`)))
 	if out.Code != 400 {
 		t.Fatal("caller could supply reviewer identity", out.Code)
+	}
+}
+
+func TestAdoptBlocksFailedTrainingAndHistoricalRegressionButAllowsRejection(t *testing.T) {
+	failed := json.RawMessage(strings.Replace(string(comparisonFixture()), `"rewards":{"reward":1}`, `"rewards":{"reward":0}`, 1))
+	var document map[string]any
+	_ = json.Unmarshal(comparisonFixture(), &document)
+	var history map[string]any
+	_ = json.Unmarshal(failed, &history)
+	pair := history["compare"].([]any)[0].(map[string]any)
+	pair["case_id"] = "history"
+	for _, kind := range []string{"baseline", "candidate"} {
+		pair[kind].(map[string]any)["case_id"] = "history"
+	}
+	pair["baseline"].(map[string]any)["rewards"] = map[string]any{"reward": 1}
+	document["compare"] = append(document["compare"].([]any), pair)
+	regressed, _ := json.Marshal(document)
+	for _, raw := range []json.RawMessage{failed, regressed} {
+		job := AnalysisJob{State: AnalysisJobCompleted, Artifacts: []Artifact{{ID: "artifact", Type: "improvement_candidate", ValidationStatus: "review_required", Payload: json.RawMessage(`{"id":"candidate-version"}`), Provenance: raw}}}
+		review := HumanReview{"artifact", "adopt", "reviewed", "local", time.Now()}
+		if err := appendReview(&job, review); !errors.Is(err, ErrConflict) {
+			t.Fatal("unsafe adoption accepted", err)
+		}
+		review.Decision = "reject"
+		if err := appendReview(&job, review); err != nil {
+			t.Fatal("unsafe candidate cannot be rejected", err)
+		}
+		if _, _, code, _ := prepareDeliveryEvent(AnalysisJob{Artifacts: job.Artifacts, Reviews: []HumanReview{{ArtifactID: "artifact", Decision: "adopt"}}}, "job", "artifact", "candidate", "local"); code != 409 {
+			t.Fatal("previous adoption bypassed delivery gate", code)
+		}
 	}
 }

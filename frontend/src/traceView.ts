@@ -288,7 +288,7 @@ export function buildTraceSemanticView(spans: TraceSpan[]): TraceSemanticView {
     counts[kind] += 1;
     if (kind !== "internal") agentSteps.push(semanticSpan);
     if (kind === "tool" || kind === "artifact") toolSteps.push(semanticSpan);
-    if (span.status_code === 2) {
+    if (span.status_code === 2 || kind === "error") {
       errorSteps.push(semanticSpan);
       if (kind !== "error") counts.error += 1;
     }

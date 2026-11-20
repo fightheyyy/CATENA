@@ -19,4 +19,8 @@ test("evidence links retain exact IDs through URL encoding and reload", () => {
   assert.equal(readNavigation(new URL(navigationURL("home", {jobID: "j"}), "http://localhost")).jobID, "j");
   assert.equal(readNavigation(new URL("http://localhost/evolution?agent=a")).route, "studio");
   assert.equal(readNavigation(new URL("http://localhost/evolution?agent=a&job=j")).route, "evolution");
+
+  const spanUrl = new URL(navigationURL("traces", { agentID: "codex-1", traceID: "t-1", spanID: "sp-99" }), "http://localhost");
+  assert.equal(spanUrl.pathname + spanUrl.search, "/traces?agent=codex-1&trace=t-1&span=sp-99");
+  assert.deepEqual(readNavigation(spanUrl), { route: "traces", agentID: "codex-1", traceID: "t-1", jobID: "", spanID: "sp-99" });
 });

@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { copyText } from "./clipboard";
 import { Icon } from "./Icons";
-import type { AgentSummary, AnalysisJob, HumanReview, TraceSummary } from "./types";
+import {
+  buildBaselineMap,
+  buildCliApplyCommand,
+  buildCliRollbackCommand,
+  defaultBaselineForHarness,
+  inferTargetHarness,
+} from "./signals";
+import type { AgentSummary, AnalysisJob, HumanReview, TargetHarness, TraceSummary } from "./types";
 
 const jobKind = (job: AnalysisJob, zh: boolean) =>
   job.pipeline === "analyze" ? (zh ? "根因分析" : "Root-cause") : (zh ? "对比评测" : "Eval run");
@@ -68,6 +75,7 @@ export function AnalysisWorkspace({
   const [error, setError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [continuing, setContinuing] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState("");
   const continuation = useRef({ signature: "", key: "" });
 
   const visible = jobs.filter((job) =>
@@ -78,7 +86,8 @@ export function AnalysisWorkspace({
   const selected = initialJobID ? jobs.find((j) => j.job_id === initialJobID) : visible[0];
   const sourceSummary = selected?.evidence_pack?.trace_summary as Partial<TraceSummary> | undefined;
   const targetID = selected?.source_agent_id || sourceSummary?.agent_id;
-  const targetName = agents.find((agent) => agent.agent_id === targetID)?.display_name || sourceSummary?.service_name || targetID;
+  const targetAgent = agents.find((agent) => agent.agent_id === targetID);
+  const targetName = targetAgent?.display_name || sourceSummary?.service_name || targetID;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -231,8 +240,11 @@ export function AnalysisWorkspace({
             {(selected.artifacts ?? []).map((a) => {
               const reviewed = selected.reviews?.some((r) => r.artifact_id === a.id);
               const adopted = selected.reviews?.some((r) => r.artifact_id === a.id && r.decision === "adopt");
-              const hasDshPrompt = Boolean((a.payload as { files?: Record<string, string> })?.files?.["dsh-system-prompt.json"]);
+              const artifactFiles = (a.payload as { files?: Record<string, string> })?.files;
+              const hasDeliverableFiles = Boolean(artifactFiles && Object.keys(artifactFiles).length > 0);
               const artifactDeliveries = selected.deliveries?.filter((d) => !d.artifact_id || d.artifact_id === a.id) ?? [];
+              const applyCmd = buildCliApplyCommand(selected.job_id);
+              const rollbackCmd = buildCliRollbackCommand(selected.job_id);
 
               return (
                 <section className="analysis-artifact" key={a.id}>
@@ -258,12 +270,12 @@ export function AnalysisWorkspace({
                       <Compare value={a.provenance} locale={locale} />
                       <ArtifactPayload value={a.payload} locale={locale} onError={setError} />
 
-                      {adopted && hasDshPrompt ? (
+                      {adopted && hasDeliverableFiles ? (
                         <section className="delivery-gate-card">
                           <div className="delivery-gate-head">
                             <div>
                               <span className="eyebrow">{zh ? "已采纳 · 交付与回滚" : "ADOPTED · DELIVERY & ROLLBACK"}</span>
-                              <h4>{zh ? "导出版本与回滚基线" : "Export adopted patch or rollback baseline"}</h4>
+                              <h4>{zh ? "导出版本、本地应用与回滚基线" : "Export adopted patch, apply via CLI, or rollback"}</h4>
                             </div>
                             <div className="delivery-actions">
                               {(["candidate", "baseline"] as const).map((version) => (
@@ -275,11 +287,27 @@ export function AnalysisWorkspace({
                                     void api
                                       .deliverVersion(selected.job_id, a.id, version)
                                       .then((result) => {
-                                        const blob = new Blob([result.artifact.files["dsh-system-prompt.json"]], { type: "application/json" });
+                                        const files = result.artifact.files ?? {};
+                                        const keys = Object.keys(files);
+                                        let content: string;
+                                        let filename: string;
+                                        let mime = "application/json";
+                                        if (files["dsh-system-prompt.json"]) {
+                                          content = files["dsh-system-prompt.json"];
+                                          filename = `${version}-${result.artifact.id.slice(0, 12)}.json`;
+                                        } else if (keys.length === 1) {
+                                          content = files[keys[0]];
+                                          filename = keys[0].split("/").at(-1) || `${version}.txt`;
+                                          mime = "text/plain;charset=utf-8";
+                                        } else {
+                                          content = JSON.stringify(files, null, 2);
+                                          filename = `${version}-${result.artifact.id.slice(0, 12)}-bundle.json`;
+                                        }
+                                        const blob = new Blob([content], { type: mime });
                                         const url = URL.createObjectURL(blob);
                                         const link = document.createElement("a");
                                         link.href = url;
-                                        link.download = `${version}-${result.artifact.id.slice(0, 12)}.json`;
+                                        link.download = filename;
                                         link.click();
                                         setTimeout(() => URL.revokeObjectURL(url), 1000);
                                         return api.analysisJob(selected.job_id).then((job) => onJobsUpdated([job]));
@@ -291,6 +319,44 @@ export function AnalysisWorkspace({
                                   <span>{version === "candidate" ? (zh ? "导出已采纳版本" : "Export adopted version") : (zh ? "导出回退基线" : "Export rollback baseline")}</span>
                                 </button>
                               ))}
+                            </div>
+                          </div>
+                          <div className="delivery-cli-box">
+                            <div className="cli-cmd-line">
+                              <code className="mono">{applyCmd}</code>
+                              <button
+                                type="button"
+                                className="ghost-button xs"
+                                onClick={() => {
+                                  void copyText(applyCmd).then((ok) => {
+                                    if (ok) {
+                                      setCopiedCmd(`apply:${a.id}`);
+                                      window.setTimeout(() => setCopiedCmd(""), 1600);
+                                    }
+                                  });
+                                }}
+                              >
+                                <Icon name={copiedCmd === `apply:${a.id}` ? "check" : "copy"} />
+                                <span>{copiedCmd === `apply:${a.id}` ? (zh ? "已复制" : "Copied") : (zh ? "复制" : "Copy")}</span>
+                              </button>
+                            </div>
+                            <div className="cli-cmd-line">
+                              <code className="mono">{rollbackCmd}</code>
+                              <button
+                                type="button"
+                                className="ghost-button xs"
+                                onClick={() => {
+                                  void copyText(rollbackCmd).then((ok) => {
+                                    if (ok) {
+                                      setCopiedCmd(`rollback:${a.id}`);
+                                      window.setTimeout(() => setCopiedCmd(""), 1600);
+                                    }
+                                  });
+                                }}
+                              >
+                                <Icon name={copiedCmd === `rollback:${a.id}` ? "check" : "copy"} />
+                                <span>{copiedCmd === `rollback:${a.id}` ? (zh ? "已复制" : "Copied") : (zh ? "复制" : "Copy")}</span>
+                              </button>
                             </div>
                           </div>
                           {artifactDeliveries.length > 0 ? (
@@ -336,6 +402,7 @@ export function AnalysisWorkspace({
               <StartImprovement
                 jobID={selected.job_id}
                 locale={locale}
+                initialHarness={inferTargetHarness(targetAgent)}
                 onStarted={(job) => {
                   onJobsUpdated([job]);
                   window.location.assign("/experiments?job=" + encodeURIComponent(job.job_id));
@@ -533,19 +600,22 @@ function ProblemReport({
 function StartImprovement({
   jobID,
   locale,
+  initialHarness = "codex",
   onStarted,
 }: {
   jobID: string;
   locale: "zh" | "en";
+  initialHarness?: TargetHarness;
   onStarted: (job: AnalysisJob) => void;
 }) {
   const zh = locale === "zh";
   const [opened, setOpened] = useState(false);
   const [cases, setCases] = useState<{ id: string; label: string }[]>([]);
   const [caseID, setCaseID] = useState("");
-  const [baseline, setBaseline] = useState("Complete the supplied task faithfully.");
+  const [harness, setHarness] = useState<TargetHarness>(initialHarness);
+  const [baseline, setBaseline] = useState(() => defaultBaselineForHarness(initialHarness).content);
   const [strategy, setStrategy] = useState("gepa-pareto");
-  const [rounds, setRounds] = useState(2);
+  const [rounds, setRounds] = useState(3);
   const [guidance, setGuidance] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -564,6 +634,8 @@ function StartImprovement({
       )
       .catch((e) => setError(String(e)));
   }, [opened, jobID]);
+
+  const baselineFile = defaultBaselineForHarness(harness).filePath;
 
   return (
     <section className={`rsi-drawer ${opened ? "is-open" : ""}`} aria-label="Human improvement decision">
@@ -587,16 +659,18 @@ function StartImprovement({
             e.preventDefault();
             setBusy(true);
             setError("");
-            const signature = JSON.stringify([jobID, caseID, baseline, strategy, rounds, guidance]);
+            const baselineMap = buildBaselineMap(harness, baseline);
+            const signature = JSON.stringify([jobID, caseID, harness, baselineMap, strategy, rounds, guidance]);
             if (replay.current.signature !== signature) {
               replay.current = { signature, key: crypto.randomUUID() };
             }
             try {
               onStarted(
-                await api.startImprovementJob(jobID, caseID, baseline, replay.current.key, {
+                await api.startImprovementJob(jobID, caseID, baselineMap, replay.current.key, {
                   strategy,
                   maxRounds: rounds,
                   guidance,
+                  harness,
                 }),
               );
             } catch (cause) {
@@ -623,6 +697,23 @@ function StartImprovement({
             </div>
 
             <div className="form-field">
+              <label htmlFor="improvement-harness">{zh ? "目标 Harness" : "Target Harness"}</label>
+              <select
+                id="improvement-harness"
+                value={harness}
+                onChange={(e) => {
+                  const next = e.target.value as TargetHarness;
+                  setHarness(next);
+                  setBaseline(defaultBaselineForHarness(next).content);
+                }}
+              >
+                <option value="codex">codex (AGENTS.md)</option>
+                <option value="claude-code">claude-code (CLAUDE.md)</option>
+                <option value="dsh">dsh (dsh-system-prompt.json)</option>
+              </select>
+            </div>
+
+            <div className="form-field">
               <label htmlFor="improvement-strategy">{zh ? "优化策略 (RSI Strategy)" : "Optimization strategy (RSI)"}</label>
               <select id="improvement-strategy" value={strategy} onChange={(e) => setStrategy(e.target.value)}>
                 <option value="gepa-pareto">{zh ? "gepa-pareto · 帕累托归档演进" : "gepa-pareto · Pareto archive evolution"}</option>
@@ -640,7 +731,7 @@ function StartImprovement({
                   min={1}
                   max={4}
                   value={rounds}
-                  onChange={(e) => setRounds(Math.max(1, Math.min(4, Number(e.target.value) || 2)))}
+                  onChange={(e) => setRounds(Math.max(1, Math.min(4, Number(e.target.value) || 3)))}
                 />
               </div>
             ) : null}
@@ -658,7 +749,9 @@ function StartImprovement({
           </label>
 
           <label className="form-field">
-            <span>DSH baseline personaPrefix</span>
+            <span>
+              {zh ? "基线内容" : "Baseline content"} · <code className="mono">{baselineFile}</code>
+            </span>
             <textarea
               required
               rows={3}

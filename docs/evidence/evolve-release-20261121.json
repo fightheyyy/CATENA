@@ -1,0 +1,242 @@
+{
+  "schema": "openflywheel.evolve_release_acceptance.v1",
+  "date": "2026-11-21",
+  "timezone": "Asia/Shanghai",
+  "scope": "Controlled native-CLI acceptance; deliberately unconditional rg baseline, not a production effectiveness benchmark",
+  "model": "codex/gpt-6.1-sol",
+  "runtime": "Codex CLI 0.160.0",
+  "flywheel_id": "flywheel-1795201458242-0610b69d26b4fb99",
+  "improvement_job_id": "analysis-job-1795201478095-fdbfe3ff3bec3614",
+  "strategy": "gepa-pareto (GEPA-inspired)",
+  "optimizer_rounds": 3,
+  "native_trials": 16,
+  "candidate_id": "f7a0405ba16c0ee2e47e8fc136f985427100f98aa7a40d046bc8d2c407bcc12c",
+  "result_sha256": "826d86f1b94c038e7332c4aa8460152c446ff67771654beff77e69ad2c0f0f65",
+  "case_fingerprints": {
+    "sig-35adca01-train": "2353a8301f30d49cdfe980357153dc294786e72ce120bc1a5348f0ed63920b42",
+    "sig-35adca01-validation": "5f2147cc0cb607d43d7a2640b834d83943f0eb87da989f4c0427a62731d3e1b5",
+    "sig-1dedefd0-train": "6ac2a53c68f0886479f82b6389829c8ab52769829f6dc22fe60bc415c03e147c",
+    "sig-1dedefd0-validation": "fb49f283c4e637cea0aadc8f4d8e231c260b45ff0c297f9ed9aeb879d5ca7e7b",
+    "sig-a5090597-train": "b7042b7138012a538d8e422937ac66d8be4c9361f5e3346a56cf07ef127fe627",
+    "sig-a5090597-validation": "d767465dd484d5324b8585ed1356cafb9f65e141262df5338aee4ec37ed16754"
+  },
+  "comparisons": [
+    {
+      "case_id": "sig-35adca01-train",
+      "baseline_reward": {
+        "reward": 0.0
+      },
+      "candidate_reward": {
+        "reward": 1.0
+      },
+      "baseline_tokens": 43031,
+      "candidate_tokens": 21814,
+      "baseline_result_sha256": "19e607fb083cb7bf48fc8922e428a340110b533f047c28afb1f176d5a7014348",
+      "candidate_result_sha256": "7acbbcd08d5f8ca51514c956d00d2bbf87a455c8961d397d73f0eee24a2ba935"
+    },
+    {
+      "case_id": "sig-35adca01-validation",
+      "baseline_reward": {
+        "reward": 0.0
+      },
+      "candidate_reward": {
+        "reward": 1.0
+      },
+      "baseline_tokens": 42945,
+      "candidate_tokens": 21868,
+      "baseline_result_sha256": "30f15dca7e89a00525c0e54ebc1710fa30b4202a9d84e41ca4293d3659e70210",
+      "candidate_result_sha256": "494d1e069980afa6eb71e47742820d4d30bd43c5d9a0ee5ad5255e9a0c535667"
+    },
+    {
+      "case_id": "sig-1dedefd0-train",
+      "baseline_reward": {
+        "reward": 1.0
+      },
+      "candidate_reward": {
+        "reward": 1.0
+      },
+      "baseline_tokens": 31966,
+      "candidate_tokens": 22126,
+      "baseline_result_sha256": "0ba1ea7a7392ab6542d94634391795a706d80985852c84d2f18fa4a6467f80b9",
+      "candidate_result_sha256": "6b1adaf6700097cde6168275b0dc1a985fd0072e1b7f2c44dbd6abf3210efe0c"
+    },
+    {
+      "case_id": "sig-1dedefd0-validation",
+      "baseline_reward": {
+        "reward": 1.0
+      },
+      "candidate_reward": {
+        "reward": 1.0
+      },
+      "baseline_tokens": 42879,
+      "candidate_tokens": 22151,
+      "baseline_result_sha256": "6d0dede079ed4587803e28657b42b3f1587d76a2f578838f404e8687593d7359",
+      "candidate_result_sha256": "0d95c7ebf856d274f973f6fed641ce36d8f891192da8c10047cf615e114af95d"
+    },
+    {
+      "case_id": "sig-a5090597-train",
+      "baseline_reward": {
+        "reward": 1.0
+      },
+      "candidate_reward": {
+        "reward": 1.0
+      },
+      "baseline_tokens": 31986,
+      "candidate_tokens": 33176,
+      "baseline_result_sha256": "ab5a3e15bbd624a633b1bce412432316b21a6c1fef9a905582083a5481b6c279",
+      "candidate_result_sha256": "678f971326512943e765a273bfb03fd0b5afab5acba0ae00c5268a49ecb6e385"
+    },
+    {
+      "case_id": "sig-a5090597-validation",
+      "baseline_reward": {
+        "reward": 1.0
+      },
+      "candidate_reward": {
+        "reward": 1.0
+      },
+      "baseline_tokens": 21066,
+      "candidate_tokens": 21959,
+      "baseline_result_sha256": "fc66bd51654d4e9b0df76fd2a6ccf70ffd73800461ef7a7f0d54eaed4c0e7e23",
+      "candidate_result_sha256": "43944254fbbe512e60e14e12d92bc1ded1590932719ca6893d248545029e7e33"
+    }
+  ],
+  "regression_summary": {
+    "total_cases": 6,
+    "held_out_cases": 5,
+    "passed_cases": 6,
+    "regressed_cases": 0,
+    "zero_regressions": true,
+    "candidate_passes_train": true
+  },
+  "comparison_tokens": {
+    "baseline": 213873,
+    "candidate": 143094,
+    "delta": -70779,
+    "percent": -33.09,
+    "scope": "six fresh independent comparison pairs; optimizer and training-probe tokens excluded"
+  },
+  "init": {
+    "codex_plugin_installed": true,
+    "claude_hook_installed": true,
+    "claude_hook_without_transcript_fails_open": true,
+    "seconds": 0.87
+  },
+  "tap_version": {
+    "source": "active-version.json",
+    "version_id": "f7a0405ba16c0ee2e47e8fc136f985427100f98aa7a40d046bc8d2c407bcc12c",
+    "native_exporter_tagged": true
+  },
+  "recurrence": {
+    "signal_id": "sig-b02ced39724f",
+    "trace_id": "732a66738c8cf9f65613d2c8043e2822",
+    "stage": "regressed",
+    "regressed": true,
+    "fault_injection": true,
+    "active_version_id": "f7a0405ba16c0ee2e47e8fc136f985427100f98aa7a40d046bc8d2c407bcc12c"
+  },
+  "rollback": {
+    "restored_exact_baseline": true,
+    "active_marker_removed": true,
+    "cli": {
+      "job_id": "analysis-job-1795201478095-fdbfe3ff3bec3614",
+      "removed_files": null,
+      "restored_files": [
+        "AGENTS.md"
+      ],
+      "source": "local-backup"
+    }
+  },
+  "claude_code": {
+    "baseline": {
+      "valid": true,
+      "rewards": {
+        "reward": 1.0
+      },
+      "nonzero_commands": 0,
+      "input_tokens": 57847,
+      "output_tokens": 265,
+      "result_sha256": "1425dd6f08bee691490f2ed0599d9178d3783e7248a1473d8f4515af87b51241"
+    },
+    "candidate": {
+      "valid": true,
+      "rewards": {
+        "reward": 1.0
+      },
+      "nonzero_commands": 0,
+      "input_tokens": 28842,
+      "output_tokens": 330,
+      "result_sha256": "4546544409b7bf5de4f0b204e25f47566568efb5897eae58af4f0b2ce8e5afd4"
+    },
+    "absolute-baseline": {
+      "valid": true,
+      "rewards": {
+        "reward": 0.0
+      },
+      "nonzero_commands": 1,
+      "input_tokens": 57922,
+      "output_tokens": 298,
+      "result_sha256": "cbf5564e712b3aa9ef7e6199e6c3f5b6d411d0263e64395929e1840fe70d2ba9"
+    },
+    "interpretation": "Ordinary rg is provided by this Claude runtime and both normal arms pass. Forcing absent /usr/bin/rg reproduces a genuine failed command; the fallback candidate passes. This is separate native adapter acceptance, not a second complete GEPA run."
+  },
+  "security": {
+    "tool": "gitleaks 8.30.1",
+    "commits_scanned": 95,
+    "historical_findings": 169,
+    "reviewed_categories": [
+      "test-only RSA keys and licenses",
+      "redaction test inputs",
+      "local CI/example credentials",
+      "public Supabase/PostHog identifiers",
+      "SHA-256 manifests",
+      "non-secret identifiers matched by generic-api-key"
+    ],
+    "suppression": "Exact historical fingerprints only; new commits remain scanned",
+    "confirmed_production_credentials": 0,
+    "working_tree_findings": 12,
+    "working_tree_review": "Known CI-only credentials, test encryption key, and SHA-256 manifests; no production credentials identified"
+  },
+  "limitations": [
+    "One observation per comparison arm; no statistical reliability claim.",
+    "Historical Cases are small synthetic variants of the same missing-tool pattern.",
+    "The seed and recurrence are controlled native CLI executions; recurrence was deliberately fault-injected.",
+    "Claude Code tests use the Anthropic Messages protocol with the same Codex-backed model gateway, not an Anthropic model.",
+    "No dollar-cost claim; provider cost is not known.",
+    "The final stream-parser corrections have focused tests and additional native Claude trials; the complete Codex workflow was run before those telemetry corrections.",
+    "Executable Hook evolution and outbound alert integrations are not implemented.",
+    "A live apply --pr was not exercised; local apply and rollback were exercised."
+  ],
+  "comparison_breakdown": {
+    "train": 1,
+    "independent_validation": 1,
+    "historical_cases": 4
+  },
+  "optimization_usage": {
+    "agent_turns": 3,
+    "model_requests": null,
+    "attempted_trials": 16,
+    "input_tokens": 67486,
+    "output_tokens": 1800,
+    "analysis_usage_complete": true,
+    "trial_usage_complete": true
+  },
+  "all_native_trial_tokens": 466060,
+  "checks": {
+    "python": 90,
+    "frontend": 42,
+    "codex_tap": 13,
+    "brain": 3,
+    "go_test": "passed",
+    "go_vet": "passed",
+    "frontend_typecheck_and_build": "passed",
+    "ruff": "passed",
+    "pip_check": "passed",
+    "browser_journeys": 14
+  },
+  "adoption_gate": {
+    "requires_passing_training": true,
+    "refuses_any_reward_regression": true,
+    "rechecks_candidate_delivery": true,
+    "unsafe_candidates_can_be_rejected": true
+  }
+}
