@@ -104,7 +104,7 @@ export async function fixtureServer(overrides = {}) {
         return json(res, currentJob());
       }
       if (pathname === "/v1/me/llm-config") return json(res, { provider: "", base_url: "", model: "", api_key_configured: state.modelConfigured, configured: state.modelConfigured });
-      if (pathname === "/v1/system/status") return json(res, { status: "ok", trace_store: "available" });
+      if (pathname === "/v1/system/status") return json(res, state.systemStatus ?? { status: "ok", trace_store: "available" });
       // Unrelated legacy endpoints deliberately fail, exposing accidental global fan-out.
       return json(res, { detail: "Unrelated fixture endpoint is unavailable" }, 503);
     }

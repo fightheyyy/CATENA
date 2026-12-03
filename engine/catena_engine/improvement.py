@@ -12,6 +12,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from .contracts import (
+    DSH_HARNESS_POLICY,
     DSH_PROMPT,
     RESULT_SCHEMA,
     SCHEMA,
@@ -203,18 +204,24 @@ class Experiment:
                 if (
                     not isinstance(proposal, dict)
                     or not {"text", "personaPrefix"} <= set(proposal)
-                    or set(proposal) - {"text", "personaPrefix", "skills"}
+                    or set(proposal) - {"text", "personaPrefix", "skills", "harnessPolicy", "plugins"}
                     or not isinstance(proposal.get("skills", []), list)
+                    or not isinstance(proposal.get("plugins", []), list)
                 ):
                     raise OptimizationError("DSH optimizer must return text and personaPrefix")
+                dsh_files = [
+                    {"path": DSH_PROMPT, "content": json.dumps({"personaPrefix": proposal["personaPrefix"]}, ensure_ascii=False)},
+                    *proposal.get("skills", []),
+                    *proposal.get("plugins", []),
+                ]
+                if "harnessPolicy" in proposal and proposal["harnessPolicy"] is not None:
+                    if not isinstance(proposal["harnessPolicy"], dict):
+                        raise OptimizationError("DSH optimizer harnessPolicy must be a JSON object")
+                    dsh_files.append(
+                        {"path": DSH_HARNESS_POLICY, "content": json.dumps(proposal["harnessPolicy"], ensure_ascii=False, sort_keys=True)}
+                    )
                 proposed = candidate(
-                    {
-                        "text": proposal["text"],
-                        "files": [
-                            {"path": DSH_PROMPT, "content": json.dumps({"personaPrefix": proposal["personaPrefix"]}, ensure_ascii=False)},
-                            *proposal.get("skills", []),
-                        ],
-                    },
+                    {"text": proposal["text"], "files": dsh_files},
                     ctx.baseline,
                     inherited=parent.files,
                     parent_id=parent.id,

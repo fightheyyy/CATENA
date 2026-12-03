@@ -55,12 +55,12 @@ test("Settings and Agent routes avoid unrelated endpoints; failed reads remain r
   await page.getByText("Agent query temporarily failed", { exact: true }).waitFor({ state: "hidden" });
 });
 
-test("An empty workspace starts at Traces with exactly three CI modules", async (t) => {
+test("An empty workspace starts at Traces with four top-level modules", async (t) => {
   const { page, origin, state } = await setup(t);
   state.agents = []; state.emptyTraces = true; state.jobs = false;
   await page.goto(origin);
   await visible(page.getByText("等待第一条 Trace", { exact: true }));
-  assert.deepEqual(await page.locator(".sidebar nav button").allTextContents(), ["Traces", "评测 CI", "接入与策略"]);
+  assert.deepEqual(await page.locator(".sidebar nav button").allTextContents(), ["Traces", "评测 CI", "Managed Agent", "接入与模型"]);
   assert.equal(state.requests.some(item => ["/v1/analysis-jobs"].includes(item.path)), false);
 });
 
@@ -224,20 +224,19 @@ test("Reports retains tasks when reads fail and can retry", async (t) => {
   await page.getByRole("alert").filter({ hasText: "Output query temporarily failed" }).waitFor({ state: "hidden" });
 });
 
-test("Three mobile modules remain reachable and old assistant links open Policies under Connections", async (t) => {
+test("Four mobile modules remain reachable and old assistant links open Managed Agent", async (t) => {
   const { page, origin } = await setup(t, { viewport: { width: 390, height: 844 } });
   await page.goto(origin);
   await visible(page.locator(".trace-index"));
   await noOverflow(page);
   const nav = await page.locator(".sidebar nav").boundingBox();
   assert.ok(nav.y >= 740 && nav.y + nav.height <= 845);
-  await page.locator(".sidebar nav").getByRole("button", { name: "接入与策略", exact: true }).click();
-  await page.getByRole("button", { name: "诊断策略与 Skills", exact: true }).click();
-  await visible(page.getByRole("heading", { name: "诊断与飞轮策略", exact: true }));
+  await page.locator(".sidebar nav").getByRole("button", { name: "Managed Agent", exact: true }).click();
+  await visible(page.getByRole("heading", { name: "Managed Agent", exact: true }));
   await noOverflow(page);
   await page.goto(origin + "/assistant?agent=agent-fixture");
-  await visible(page.getByRole("heading", { name: "诊断与飞轮策略", exact: true }));
-  assert.equal(await page.locator('.sidebar nav [aria-current="page"]').innerText(), "接入与策略");
+  await visible(page.getByRole("heading", { name: "Managed Agent", exact: true }));
+  assert.equal(await page.locator('.sidebar nav [aria-current="page"]').innerText(), "Managed Agent");
 });
 
 // UI protocol fixture only; this synthetic table is not Agent quality evidence.

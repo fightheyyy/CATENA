@@ -13,12 +13,38 @@ SCHEMA = "catena.improvement_request.v1"
 RESULT_SCHEMA = "catena.improvement_result.v1"
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 DSH_PROMPT = "dsh-system-prompt.json"
+DSH_HARNESS_POLICY = "dsh-harness-policy.json"
 CODEX_PROMPT = "AGENTS.md"
 CLAUDE_PROMPT = "CLAUDE.md"
 _SKILL = re.compile(r"\.agents/skills/[a-z0-9]+(?:-[a-z0-9]+)*/SKILL\.md\Z")
 _CLAUDE_SKILL = re.compile(r"\.claude/skills/[a-z0-9]+(?:-[a-z0-9]+)*/SKILL\.md\Z")
+_DSH_PLUGIN = re.compile(r"\.dsh/plugins/[a-z0-9]+(?:-[a-z0-9]+)*\.mjs\Z")
 _INTERNAL_SKILL_NAMES = frozenset({"harness-improvement", "trace-analysis"})
 SUPPORTED_HARNESSES = frozenset({"dsh", "codex", "claude-code"})
+_MAX_DSH_PLUGINS = 8
+_MAX_DSH_PLUGIN_BYTES = 16384
+_DSH_POLICY_INT_BOUNDS: dict[str, tuple[int, int]] = {
+    "maxParallelToolCalls": (1, 8),
+    "maxToolRetries": (0, 5),
+    "maxOutputChars": (512, 65536),
+    "maxTurnSeconds": (10, 900),
+    "loopGuardThreshold": (1, 10),
+}
+_DSH_POLICY_BOOL_KEYS = frozenset({"includeHarnessIdentity", "includeRuntimeContext"})
+_DSH_PLUGIN_REGISTER = re.compile(r"(?:\bfunction\s+register\s*\(|\b(?:const|let|var)\s+register\s*=)")
+_DSH_PLUGIN_FORBIDDEN: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("import statement or dynamic import", re.compile(r"\bimport\b")),
+    ("require() call", re.compile(r"\brequire\s*\(")),
+    ("node: builtin reference", re.compile(r"node:")),
+    ("child_process reference", re.compile(r"child_process")),
+    ("process global", re.compile(r"\bprocess\b")),
+    ("globalThis / global object", re.compile(r"\b(?:globalThis|global)\b")),
+    ("dynamic code execution (eval/Function)", re.compile(r"\b(?:eval|Function)\s*\(")),
+    ("network primitive (fetch/WebSocket/XHR)", re.compile(r"\b(?:fetch\s*\(|WebSocket|XMLHttpRequest)")),
+    ("runtime global (Bun/Deno)", re.compile(r"\b(?:Bun|Deno)\b")),
+    ("prototype/reflection escape", re.compile(r"(?:\b__proto__\b|\bconstructor\s*\.\s*constructor\b|\bReflect\b|\bProxy\b)")),
+    ("telemetry or verifier tampering", re.compile(r"(?:openflywheel-answer|/tmp/openflywheel|OTEL_|catena_)")),
+)
 
 
 class OptimizationError(ValueError):
@@ -31,10 +57,51 @@ def safe_id(value: Any) -> str:
     return value
 
 
+def is_dsh_plugin_path(path: str) -> bool:
+    return bool(isinstance(path, str) and _DSH_PLUGIN.fullmatch(path))
+
+
+def validate_dsh_harness_policy(content: str) -> str:
+    try:
+        config = json.loads(content)
+    except ValueError:
+        raise OptimizationError("invalid DSH harness policy JSON") from None
+    if not isinstance(config, dict) or not config:
+        raise OptimizationError("DSH harness policy must be a non-empty JSON object")
+    allowed = set(_DSH_POLICY_INT_BOUNDS) | set(_DSH_POLICY_BOOL_KEYS)
+    unknown = sorted(set(config) - allowed)
+    if unknown:
+        raise OptimizationError(f"unsupported DSH harness policy keys: {', '.join(unknown)}")
+    for key, value in config.items():
+        if key in _DSH_POLICY_INT_BOUNDS:
+            low, high = _DSH_POLICY_INT_BOUNDS[key]
+            if type(value) is not int or not low <= value <= high:
+                raise OptimizationError(f"DSH harness policy {key} must be an integer in [{low}, {high}]")
+        elif key in _DSH_POLICY_BOOL_KEYS:
+            if type(value) is not bool:
+                raise OptimizationError(f"DSH harness policy {key} must be a boolean")
+    return json.dumps(config, ensure_ascii=False, sort_keys=True)
+
+
+def validate_dsh_plugin(path: str, content: str) -> str:
+    if not is_dsh_plugin_path(path):
+        raise OptimizationError("DSH plugin path must match .dsh/plugins/<name>.mjs")
+    if not isinstance(content, str) or not content.strip():
+        raise OptimizationError("DSH plugin must be non-empty JavaScript source")
+    if len(content.encode()) > _MAX_DSH_PLUGIN_BYTES:
+        raise OptimizationError("DSH plugin exceeds 16 KiB limit")
+    if not _DSH_PLUGIN_REGISTER.search(content):
+        raise OptimizationError("DSH plugin must define a register(api) function")
+    for label, pattern in _DSH_PLUGIN_FORBIDDEN:
+        if pattern.search(content):
+            raise OptimizationError(f"DSH plugin blocked by static security gate: {label}")
+    return content
+
+
 def detect_harness(files: dict[str, str] | MappingProxyType) -> str:
     if not isinstance(files, (dict, MappingProxyType)):
         raise OptimizationError("harness files must be a mapping")
-    if DSH_PROMPT in files:
+    if DSH_PROMPT in files or DSH_HARNESS_POLICY in files or any(isinstance(path, str) and path.startswith(".dsh/") for path in files):
         return "dsh"
     if CLAUDE_PROMPT in files or any(isinstance(path, str) and path.startswith(".claude/") for path in files):
         return "claude-code"
@@ -63,9 +130,27 @@ def validate_files(files: dict[str, str]) -> dict[str, str]:
 
     harness = detect_harness(files)
     if harness == "dsh":
+        if DSH_PROMPT not in files:
+            raise OptimizationError("DSH targets require dsh-system-prompt.json")
         content = files[DSH_PROMPT]
-        if any(path != DSH_PROMPT and not _SKILL.fullmatch(path) for path in files):
-            raise OptimizationError("DSH targets accept one dsh-system-prompt.json component and .agents/skills/<name>/SKILL.md")
+        plugin_count = 0
+        normalized: dict[str, str] = {}
+        for path, text in sorted(files.items()):
+            if path == DSH_PROMPT:
+                continue
+            if path == DSH_HARNESS_POLICY:
+                normalized[path] = validate_dsh_harness_policy(text)
+            elif _DSH_PLUGIN.fullmatch(path):
+                plugin_count += 1
+                if plugin_count > _MAX_DSH_PLUGINS:
+                    raise OptimizationError(f"DSH targets allow at most {_MAX_DSH_PLUGINS} plugins")
+                normalized[path] = validate_dsh_plugin(path, text)
+            elif _SKILL.fullmatch(path):
+                normalized[path] = text
+            else:
+                raise OptimizationError(
+                    "DSH targets accept dsh-system-prompt.json, dsh-harness-policy.json, .agents/skills/<name>/SKILL.md, and .dsh/plugins/<name>.mjs"
+                )
         try:
             config = json.loads(content)
         except ValueError:
@@ -74,7 +159,8 @@ def validate_files(files: dict[str, str]) -> dict[str, str]:
                 not isinstance(config["personaPrefix"], str) or not config["personaPrefix"].strip() or
                 "{{" in config["personaPrefix"]):
             raise OptimizationError("DSH SystemPrompt requires a literal personaPrefix")
-        return {**dict(sorted(files.items())), DSH_PROMPT: json.dumps(config, ensure_ascii=False)}
+        normalized[DSH_PROMPT] = json.dumps(config, ensure_ascii=False)
+        return dict(sorted(normalized.items()))
 
     if harness == "claude-code":
         if any(path != CLAUDE_PROMPT and not _CLAUDE_SKILL.fullmatch(path) for path in files):
@@ -107,10 +193,29 @@ class Candidate:
     def to_dict(self) -> dict:
         harness = detect_harness(self.files)
         if harness == "dsh" and self.parents:
+            has_policy = DSH_HARNESS_POLICY in self.files
+            plugin_paths = sorted(p for p in self.files if is_dsh_plugin_path(p))
+            skill_paths = sorted(p for p in self.files if _SKILL.fullmatch(p))
+            components = ["@deepseek-ai/dsh-system-prompt:personaPrefix"]
+            layers = ["L1:prompt"]
+            mod_parts = ["prompt"]
+            if skill_paths:
+                components.extend(skill_paths)
+                layers.append("L1:skill")
+                mod_parts.append("skills")
+            if has_policy:
+                components.append("@deepseek-ai/dsh-harness-policy")
+                layers.append("L2:policy")
+                mod_parts.append("harness-policy")
+            if plugin_paths:
+                components.extend(plugin_paths)
+                layers.append("L3:plugin")
+                mod_parts.append("harness-plugin")
             meta = {
                 "harness": "dsh",
-                "modification_type": "prompt",
-                "changed_components": ["@deepseek-ai/dsh-system-prompt:personaPrefix"],
+                "modification_type": "+".join(mod_parts),
+                "changed_components": components,
+                "harness_layers": layers,
             }
         else:
             root_file = {
@@ -119,7 +224,9 @@ class Candidate:
                 "claude-code": CLAUDE_PROMPT,
             }[harness]
             has_root = root_file in self.files
-            has_skills = any(path != root_file for path in self.files)
+            has_skills = any(_SKILL.fullmatch(path) or _CLAUDE_SKILL.fullmatch(path) for path in self.files)
+            has_policy = DSH_HARNESS_POLICY in self.files
+            has_plugins = any(is_dsh_plugin_path(path) for path in self.files)
             if not self.parents:
                 mod_type = "baseline"
             elif has_root and has_skills:
@@ -128,10 +235,20 @@ class Candidate:
                 mod_type = "skill"
             else:
                 mod_type = "prompt"
+            layers = []
+            if has_root:
+                layers.append("L1:prompt")
+            if has_skills:
+                layers.append("L1:skill")
+            if has_policy:
+                layers.append("L2:policy")
+            if has_plugins:
+                layers.append("L3:plugin")
             meta = {
                 "harness": harness,
                 "modification_type": mod_type,
                 "changed_components": sorted(self.files.keys()),
+                "harness_layers": layers,
             }
         return {
             "id": self.id,

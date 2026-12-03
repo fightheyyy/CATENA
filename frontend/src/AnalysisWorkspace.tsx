@@ -274,7 +274,6 @@ export function AnalysisWorkspace({
                         <section className="delivery-gate-card">
                           <div className="delivery-gate-head">
                             <div>
-                              <span className="eyebrow">{zh ? "已采纳 · 交付与回滚" : "ADOPTED · DELIVERY & ROLLBACK"}</span>
                               <h4>{zh ? "导出版本、本地应用与回滚基线" : "Export adopted patch, apply via CLI, or rollback"}</h4>
                             </div>
                             <div className="delivery-actions">
@@ -438,7 +437,7 @@ export function AnalysisWorkspace({
                 }}
               >
                 <div className="followup-head">
-                  <span className="eyebrow">CHECKPOINT FOLLOW-UP</span>
+                  <span className="section-label">{zh ? "Checkpoint 追问" : "Checkpoint follow-up"}</span>
                   <span className="mono muted-meta">{selected.session_id}</span>
                 </div>
                 <label className="form-field">
@@ -502,6 +501,9 @@ export function AnalysisWorkspace({
           </article>
         ) : (
           <div className="analysis-document empty-doc">
+            <div className="empty-doc-mark" aria-hidden="true">
+              <Icon name="outputs" />
+            </div>
             <h2>{zh ? "从一条真实 Trace 开始" : "Start with a real Trace"}</h2>
             <p className="muted-text">{zh ? "前往 Traces 挑选异常链路，一键发起取证分析。" : "Select a trace in Traces to run a grounded root-cause analysis."}</p>
             <button type="button" className="primary-button compact" onClick={onAnalyze}>
@@ -532,7 +534,7 @@ function ProblemReport({
     <section className="analysis-report" aria-label="Analysis report">
       <section className="analysis-summary">
         <div className="summary-head">
-          <span className="eyebrow">{zh ? "分析结论" : "SUMMARY"}</span>
+          <span className="section-label">{zh ? "分析结论" : "Summary"}</span>
           <span className="caveat-chip">{zh ? "归因假设尚未经评测验证" : "Hypotheses unverified by eval"}</span>
         </div>
         <p className="summary-text">{report?.summary || (zh ? "报告未提供摘要。" : "No summary provided.")}</p>
@@ -641,7 +643,6 @@ function StartImprovement({
     <section className={`rsi-drawer ${opened ? "is-open" : ""}`} aria-label="Human improvement decision">
       <div className="rsi-drawer-head">
         <div>
-          <span className="eyebrow">{zh ? "RSI 优化抽屉" : "RSI OPTIMIZATION DRAWER"}</span>
           <h3>{zh ? "启动 RSI 候选补丁优化" : "Launch RSI candidate optimization"}</h3>
         </div>
         {!opened ? (
@@ -777,6 +778,19 @@ function StartImprovement({
   );
 }
 
+function fileLayerTag(filePath: string, zh: boolean): { tier: "l1" | "l2" | "l3"; label: string } {
+  if (filePath.startsWith(".dsh/plugins/") && filePath.endsWith(".mjs")) {
+    return { tier: "l3", label: zh ? "L3 · DSH 插件" : "L3 · DSH Plugin" };
+  }
+  if (filePath === "dsh-harness-policy.json") {
+    return { tier: "l2", label: zh ? "L2 · Harness 策略" : "L2 · Harness Policy" };
+  }
+  if (filePath.endsWith("/SKILL.md")) {
+    return { tier: "l1", label: "L1 · Skill" };
+  }
+  return { tier: "l1", label: "L1 · Prompt" };
+}
+
 function ArtifactPayload({
   value,
   locale,
@@ -789,18 +803,21 @@ function ArtifactPayload({
   const zh = locale === "zh";
   const [copiedPath, setCopiedPath] = useState("");
   const files = value && typeof value === "object" && "files" in value ? value.files : undefined;
-  if (!files || typeof files !== "object" || Array.isArray(files)) {
+  if (!files || typeof files === "object" && Array.isArray(files) || typeof files !== "object") {
     return <pre className="code-well mono">{JSON.stringify(value, null, 2)}</pre>;
   }
   const entries = Object.entries(files).filter((entry): entry is [string, string] => typeof entry[1] === "string");
   return (
     <div className="artifact-files">
-      {entries.map(([filePath, text]) => (
+      {entries.map(([filePath, text]) => {
+        const layer = fileLayerTag(filePath, zh);
+        return (
         <details className="file-diff-card" key={filePath}>
           <summary className="file-diff-summary">
             <span className="file-diff-left">
               <Icon name="fileCode" />
               <span className="mono file-path">{filePath}</span>
+              <span className={`layer-tag layer-${layer.tier} mono`}>{layer.label}</span>
             </span>
             <span className="mono file-lines">{text.split("\n").length} {zh ? "行" : "lines"}</span>
           </summary>
@@ -840,7 +857,8 @@ function ArtifactPayload({
           </div>
           <pre className="code-well mono">{text}</pre>
         </details>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -1108,7 +1126,6 @@ function Review({
     >
       <div className="review-gate-head">
         <div>
-          <span className="eyebrow">HUMAN REVIEW GATE</span>
           <h4>{zh ? "人工审阅" : "Human Review"}</h4>
         </div>
         <span className="status-badge warn">{zh ? "待审批" : "Pending"}</span>

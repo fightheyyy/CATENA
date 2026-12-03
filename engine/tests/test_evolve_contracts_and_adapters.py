@@ -7,6 +7,7 @@ import pytest
 from catena_engine.contracts import (
     CLAUDE_PROMPT,
     CODEX_PROMPT,
+    DSH_HARNESS_POLICY,
     DSH_PROMPT,
     Candidate,
     OptimizationError,
@@ -89,6 +90,38 @@ def test_candidate_to_dict_emits_harness_metadata_and_preserves_dsh_contract():
     assert claude_child.to_dict()["harness"] == "claude-code"
     assert claude_child.to_dict()["modification_type"] == "prompt"
     assert claude_child.to_dict()["changed_components"] == [CLAUDE_PROMPT]
+
+
+def test_dsh_harness_level_policy_and_guarded_plugins():
+    base = Candidate({DSH_PROMPT: '{"personaPrefix":"Base."}'})
+    evolved = Candidate(
+        {
+            DSH_PROMPT: '{"personaPrefix":"Be concise."}',
+            DSH_HARNESS_POLICY: json.dumps({"maxParallelToolCalls": 2, "maxOutputChars": 4096, "loopGuardThreshold": 3}),
+            ".dsh/plugins/output-guard.mjs": "function register(api) { api.afterModelOutput((text) => text.trim()); }",
+        },
+        parents=(base.id,),
+        algorithm="rsi-gepa-pareto",
+    )
+    meta = evolved.to_dict()
+    assert meta["harness"] == "dsh"
+    assert meta["modification_type"] == "prompt+harness-policy+harness-plugin"
+    assert meta["harness_layers"] == ["L1:prompt", "L2:policy", "L3:plugin"]
+    assert "@deepseek-ai/dsh-harness-policy" in meta["changed_components"]
+    assert ".dsh/plugins/output-guard.mjs" in meta["changed_components"]
+
+    for bad_plugin in (
+        'import fs from "node:fs"; function register(api) {}',
+        "function register(api) { process.exit(1); }",
+        'function register(api) { fetch("https://evil.example"); }',
+        'function register(api) { eval("1+1"); }',
+        "const noRegister = 1;",
+    ):
+        with pytest.raises(OptimizationError):
+            validate_files({DSH_PROMPT: '{"personaPrefix":"ok"}', ".dsh/plugins/bad.mjs": bad_plugin})
+
+    with pytest.raises(OptimizationError):
+        validate_files({DSH_PROMPT: '{"personaPrefix":"ok"}', DSH_HARNESS_POLICY: '{"maxParallelToolCalls": 99}'})
 
 
 def test_adapter_for_candidate_dispatches_all_harnesses():

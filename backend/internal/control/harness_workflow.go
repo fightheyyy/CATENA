@@ -90,8 +90,19 @@ func (s *HTTPServer) openWorkflow(ctx context.Context, lease AnalysisLease, owne
 		return "", nil, jobErr
 	}
 	key := sessionTokenHash(token)
-	s.workflowAccess.Store(key, &workflowAccess{ctx: ctx, lease: lease, owner: owner, kind: kind, session: session, previous: previous, definition: job.AgentDefinition})
-	return token, func() { s.workflowAccess.Delete(key) }, nil
+	access := &workflowAccess{ctx: ctx, lease: lease, owner: owner, kind: kind, session: session, previous: previous, definition: job.AgentDefinition}
+	if pgStore, ok := s.store.(*PostgresStore); ok {
+		if persistErr := pgStore.upsertWorkflowCapability(ctx, key, access); persistErr != nil {
+			return "", nil, persistErr
+		}
+	}
+	s.workflowAccess.Store(key, access)
+	return token, func() {
+		s.workflowAccess.Delete(key)
+		if pgStore, ok := s.store.(*PostgresStore); ok {
+			pgStore.deleteWorkflowCapability(key)
+		}
+	}, nil
 }
 
 func bearerCapability(r *http.Request) string {
@@ -124,8 +135,14 @@ func (s *HTTPServer) liveWorkflow(ctx context.Context, access *workflowAccess) b
 
 func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 	token := bearerCapability(r)
-	value, ok := s.workflowAccess.Load(sessionTokenHash(token))
+	capKey := sessionTokenHash(token)
+	value, ok := s.workflowAccess.Load(capKey)
 	access, valid := value.(*workflowAccess)
+	pgStore, isPG := s.store.(*PostgresStore)
+	if (!ok || !valid) && token != "" && isPG {
+		access, valid = pgStore.loadWorkflowCapability(r.Context(), capKey)
+		ok = valid
+	}
 	if s.sandbox.URL == "" || token == "" || !ok || !valid || !s.liveWorkflow(r.Context(), access) {
 		writeProblem(w, 403, "workflow execution unavailable")
 		return
@@ -140,7 +157,7 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 400, "invalid workflow turn")
 		return
 	}
-	token, err := randomURLToken(32)
+	turnToken, err := randomURLToken(32)
 	credentials, modelErr := s.analysisModelCredentials(r.Context(), access.owner)
 	if err != nil || modelErr != nil {
 		writeProblem(w, 503, "sandbox or model unavailable")
@@ -157,36 +174,55 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 	if access.kind == "improve" {
 		maxTurns = maxImproveWorkflowTurns
 	}
-	access.mu.Lock()
-	if access.inFlight {
-		access.mu.Unlock()
-		writeProblem(w, 409, "workflow turn already in flight")
-		return
-	}
-	if access.turnSeq >= maxTurns {
-		access.mu.Unlock()
-		writeProblem(w, 409, "workflow turn limit reached")
-		return
-	}
-	access.inFlight = true
-	access.turnSeq++
-	seq := access.turnSeq
-	access.mu.Unlock()
-	defer func() {
+	var seq int
+	if isPG {
+		var slotErr error
+		seq, slotErr = pgStore.acquireWorkflowTurnSlot(r.Context(), capKey, maxTurns)
+		if errors.Is(slotErr, errWorkflowTurnInFlight) {
+			writeProblem(w, 409, "workflow turn already in flight")
+			return
+		}
+		if errors.Is(slotErr, errWorkflowTurnLimit) {
+			writeProblem(w, 409, "workflow turn limit reached")
+			return
+		}
+		if slotErr != nil {
+			writeProblem(w, 403, "workflow execution unavailable")
+			return
+		}
+		defer pgStore.releaseWorkflowTurnSlot(capKey)
+	} else {
 		access.mu.Lock()
-		access.inFlight = false
+		if access.inFlight {
+			access.mu.Unlock()
+			writeProblem(w, 409, "workflow turn already in flight")
+			return
+		}
+		if access.turnSeq >= maxTurns {
+			access.mu.Unlock()
+			writeProblem(w, 409, "workflow turn limit reached")
+			return
+		}
+		access.inFlight = true
+		access.turnSeq++
+		seq = access.turnSeq
 		access.mu.Unlock()
-	}()
+		defer func() {
+			access.mu.Lock()
+			access.inFlight = false
+			access.mu.Unlock()
+		}()
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(turn.Timeout+110)*time.Second)
 	defer cancel()
 	stop := context.AfterFunc(access.ctx, cancel)
 	defer stop()
-	key := sessionTokenHash(token)
+	key := sessionTokenHash(turnToken)
 	s.workflowAccess.Store(key, &sandboxTurnAccess{workflowAccess: access, ctx: ctx, callback: turn.Callback, profile: turn.Profile})
 	defer s.workflowAccess.Delete(key)
 	input := map[string]any{
 		"input": turn.Prompt, "timeout": turn.Timeout, "profile": turn.Profile,
-		"run_id": access.lease.JobID, "model": credentials.Model, "token": token,
+		"run_id": access.lease.JobID, "model": credentials.Model, "token": turnToken,
 		"gateway":      s.sandbox.Gateway + "/internal/harness/model",
 		"tool_gateway": s.sandbox.Gateway + "/internal/harness/tool",
 		"callback":     turn.Callback,

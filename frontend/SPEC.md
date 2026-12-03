@@ -2,13 +2,14 @@
 
 React 只调用同源 Go API；认证、Signal、Case、Job、Artifact、Review 与 Delivery 的事实来源在后端。
 
-## 三大模块与源码
+## 四大模块与源码
 
 | 模块 / 页面 | 路由 | 源码 | 职责 |
 |---|---|---|---|
 | Traces / 故障信号 | `/traces`、`/signals`、`/agents` | `src/TraceExplorer.tsx`、`src/SignalsWorkbench.tsx`、`src/TraceNarrative.tsx`、`src/AgentWorkspace.tsx` | Agent / Session / Trace 瀑布流与证据检查（支持 `?span=` 深链接）、确定性故障信号聚合、规则管理、一键草拟复现 Case 并启动 GEPA-Pareto 自动进化、CLI 桥接 |
 | 评测 CI | `/reports`、`/issues`、`/datasets`、`/experiments`、`/versions` | `src/AnalysisWorkspace.tsx`、`src/Datasets.tsx` | 根因分析报告、冻结数据集、多 Harness（`codex` / `claude-code` / `dsh`）RSI 优化与 Harbor 隔离对照评测、帕累托前沿归档、人工审批、文件导出及 `openflywheel-cli apply` / `rollback` 交付 |
-| 接入与策略 | `/connections`、`/studio`、`/settings` | `src/ApiManagementPage.tsx`、`src/AgentStudio.tsx`、`src/App.tsx` | 目标 Agent 注册与凭证、Owner 模型配置、自定义诊断与飞轮策略（Skills / Tools / Workflows）、语言与主题设置 |
+| Managed Agent | `/studio` | `src/AgentStudio.tsx` | Managed Execution Harness 运行态监控（活跃 Brain Workers、执行轮次、副作用熔断、沙箱策略）、常驻 Brain Worker 启动配置引导、受管分析 Agent 定义（System Prompt / Skills / Tools / Workflows）与版本快照 |
+| 接入与模型 | `/connections`、`/settings` | `src/ApiManagementPage.tsx`、`src/App.tsx` | 目标生产 Agent 注册与 OTLP 密钥、Owner 分析模型服务配置、语言与主题设置 |
 
 `src/navigation.ts` 管理 URL 与三模块映射；`src/useWorkspace.ts` 管理按页面加载与刷新；`src/api.ts` 是 API Client；`src/signals.ts` 封装故障信号筛选、Harness 推断与 CLI 命令拼接。
 

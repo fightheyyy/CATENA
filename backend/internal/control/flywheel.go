@@ -405,6 +405,80 @@ func computeImprovementBudget(harness, strategy string, rounds, validationCaseCo
 	return budget
 }
 
+var (
+	dshPluginPath          = regexp.MustCompile(`^\.dsh/plugins/[a-z0-9]+(?:-[a-z0-9]+)*\.mjs$`)
+	dshPluginRegisterRegex = regexp.MustCompile(`(?:\bfunction\s+register\s*\(|\b(?:const|let|var)\s+register\s*=)`)
+	dshPluginForbidden     = []*regexp.Regexp{
+		regexp.MustCompile(`\bimport\b`),
+		regexp.MustCompile(`\brequire\s*\(`),
+		regexp.MustCompile(`node:`),
+		regexp.MustCompile(`child_process`),
+		regexp.MustCompile(`\bprocess\b`),
+		regexp.MustCompile(`\b(?:globalThis|global)\b`),
+		regexp.MustCompile(`\b(?:eval|Function)\s*\(`),
+		regexp.MustCompile(`\b(?:fetch\s*\(|WebSocket|XMLHttpRequest)`),
+		regexp.MustCompile(`\b(?:Bun|Deno)\b`),
+		regexp.MustCompile(`(?:\b__proto__\b|\bconstructor\s*\.\s*constructor\b|\bReflect\b|\bProxy\b)`),
+		regexp.MustCompile(`(?:openflywheel-answer|/tmp/openflywheel|OTEL_|catena_)`),
+	}
+	dshPolicyIntBounds = map[string][2]int64{
+		"maxParallelToolCalls": {1, 8},
+		"maxToolRetries":       {0, 5},
+		"maxOutputChars":       {512, 65536},
+		"maxTurnSeconds":       {10, 900},
+		"loopGuardThreshold":   {1, 10},
+	}
+	dshPolicyBoolKeys = map[string]bool{
+		"includeHarnessIdentity": true,
+		"includeRuntimeContext":  true,
+	}
+)
+
+func validDSHHarnessPolicy(content string) bool {
+	dec := json.NewDecoder(strings.NewReader(content))
+	dec.UseNumber()
+	var raw map[string]any
+	if err := dec.Decode(&raw); err != nil || len(raw) == 0 {
+		return false
+	}
+	for key, val := range raw {
+		if bounds, ok := dshPolicyIntBounds[key]; ok {
+			num, ok := val.(json.Number)
+			if !ok {
+				return false
+			}
+			v, err := num.Int64()
+			if err != nil || v < bounds[0] || v > bounds[1] {
+				return false
+			}
+			continue
+		}
+		if dshPolicyBoolKeys[key] {
+			if _, ok := val.(bool); !ok {
+				return false
+			}
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validDSHPlugin(content string) bool {
+	if strings.TrimSpace(content) == "" || len(content) > 16384 {
+		return false
+	}
+	if !dshPluginRegisterRegex.MatchString(content) {
+		return false
+	}
+	for _, pat := range dshPluginForbidden {
+		if pat.MatchString(content) {
+			return false
+		}
+	}
+	return true
+}
+
 func validTargetBaseline(files map[string]string) (string, bool) {
 	if len(files) < 1 || len(files) > 32 {
 		return "", false
@@ -412,8 +486,14 @@ func validTargetBaseline(files map[string]string) (string, bool) {
 	harness := "codex"
 	if _, hasDSH := files["dsh-system-prompt.json"]; hasDSH {
 		harness = "dsh"
+	} else if _, hasPolicy := files["dsh-harness-policy.json"]; hasPolicy {
+		harness = "dsh"
 	} else {
 		for path := range files {
+			if strings.HasPrefix(path, ".dsh/") {
+				harness = "dsh"
+				break
+			}
 			if path == "CLAUDE.md" || strings.HasPrefix(path, ".claude/") {
 				harness = "claude-code"
 				break
@@ -428,13 +508,25 @@ func validTargetBaseline(files map[string]string) (string, bool) {
 		}
 	}
 	total := 0
+	pluginCount := 0
 	for path, content := range files {
 		if strings.TrimSpace(content) == "" || len(content) > 32768 {
 			return "", false
 		}
 		switch harness {
 		case "dsh":
-			if path != "dsh-system-prompt.json" {
+			if path == "dsh-system-prompt.json" {
+				// already validated above
+			} else if path == "dsh-harness-policy.json" {
+				if !validDSHHarnessPolicy(content) {
+					return "", false
+				}
+			} else if dshPluginPath.MatchString(path) {
+				pluginCount++
+				if pluginCount > 8 || !validDSHPlugin(content) {
+					return "", false
+				}
+			} else {
 				matches := dshSkillPath.FindStringSubmatch(path)
 				if matches == nil || isPlatformInternalSkill(matches[1]) {
 					return "", false

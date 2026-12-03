@@ -65,13 +65,13 @@ The `gepa-pareto` strategy maintains candidate lineage and a Pareto archive over
 
 Supported target files:
 
-| Runtime | Instructions and skills |
+| Runtime | Evolvable harness layers |
 | --- | --- |
-| Codex | `AGENTS.md`, `.agents/skills/<name>/SKILL.md` |
-| Claude Code | `CLAUDE.md`, `.claude/skills/<name>/SKILL.md` |
-| DSH | `dsh-system-prompt.json`, `.agents/skills/<name>/SKILL.md` |
+| Codex | L1: `AGENTS.md`, `.agents/skills/<name>/SKILL.md` |
+| Claude Code | L1: `CLAUDE.md`, `.claude/skills/<name>/SKILL.md` |
+| DSH | L1: `dsh-system-prompt.json`, `.agents/skills/<name>/SKILL.md` · L2: `dsh-harness-policy.json` · L3: `.dsh/plugins/<name>.mjs` (static security gate + frozen VM middleware) |
 
-Hooks collect evidence; this release does not evolve executable Hook scripts.
+Tap Hooks collect evidence; executable Tap Hook scripts remain outside automatic evolution.
 
 ### 4. Adopt, apply, and recover
 

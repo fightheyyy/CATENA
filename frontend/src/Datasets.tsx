@@ -38,7 +38,6 @@ export function Datasets({
         <section className="surface-card">
           <header className="card-head">
             <div>
-              <span className="eyebrow">SHA-256 REGRESSION CONTRACT</span>
               <h2>{zh ? "冻结训练与验证数据集" : "Freeze regression dataset"}</h2>
             </div>
             <span className="badge mono">{cases.length} cases</span>
@@ -116,7 +115,6 @@ export function Datasets({
         <section className="surface-card">
           <header className="card-head">
             <div>
-              <span className="eyebrow">IMMUTABLE VERSIONS</span>
               <h2>{zh ? "已冻结版本" : "Frozen versions"}</h2>
             </div>
             <span className="count-pill mono">{versions.length}</span>

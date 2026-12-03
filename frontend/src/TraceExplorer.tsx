@@ -612,6 +612,7 @@ export function TraceExplorer({
                 const sessionIdentity = group.sessionID ? shortTraceID(group.sessionID) : t.ungroupedSession;
                 const sessionTitle = traceSessionTitle(group);
                 const tracePanelID = `trace-session-panel-${groupIndex}`;
+                const showSessionTitle = !expanded || group.traces.length > 1;
                 return (
                   <section className={expanded ? "trace-session expanded" : "trace-session"} key={group.key}>
                     <button
@@ -627,11 +628,13 @@ export function TraceExplorer({
                           {groupAgentName ? <span className="agent-chip">{groupAgentName}</span> : null}
                           <span className="mono session-id">{sessionIdentity}</span>
                         </span>
-                        <strong className="trace-session-title">{sessionTitle || sessionIdentity}</strong>
+                        {showSessionTitle ? (
+                          <strong className="trace-session-title">{sessionTitle || sessionIdentity}</strong>
+                        ) : null}
                       </span>
                       <span className="trace-session-right">
                         {group.errorCount > 0 ? <i className="status-dot error" /> : null}
-                        <span className="mono">{group.traces.length}</span>
+                        <span className="session-count mono">{group.traces.length}t</span>
                         <RelativeTime value={group.endedAt} locale={locale} />
                       </span>
                     </button>

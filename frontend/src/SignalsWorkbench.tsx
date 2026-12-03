@@ -891,98 +891,32 @@ export function SignalsWorkbench({
 
                 <header className="signal-detail-header">
                   <div className="signal-detail-nav">
-                    <button
-                      type="button"
-                      className="trace-back-button"
-                      onClick={() => setMobileDetailOpen(false)}
-                    >
-                      <Icon name="chevronRight" className="flip-x" />
-                      <span>{t.backToList}</span>
-                    </button>
-                    <div className="signal-detail-badges">
-                      <span className={`sev-badge sev-${selected.severity} mono`}>
-                        {selected.severity.toUpperCase()}
-                      </span>
-                      {selected.regressed ? <span className="regressed-pill mono">REGRESSED</span> : null}
-                      <span className="detector-tag mono">{selected.detector_id}</span>
+                    <div className="signal-detail-nav-left">
                       <button
                         type="button"
-                        className="id-copy-chip"
-                        onClick={() => void handleCopy(selected.id, selected.id)}
-                        title={selected.id}
+                        className="trace-back-button"
+                        onClick={() => setMobileDetailOpen(false)}
                       >
-                        <span className="mono">{selected.id}</span>
-                        <Icon name={copiedID === selected.id ? "check" : "copy"} />
+                        <Icon name="chevronRight" className="flip-x" />
+                        <span>{t.backToList}</span>
                       </button>
-                    </div>
-                    <div className="signal-detail-actions">
-                      <button
-                        type="button"
-                        className={evolveOpen ? "primary-button compact active-toggle" : "primary-button compact"}
-                        disabled={drafting}
-                        onClick={() => {
-                          if (evolveOpen && trainDraft) {
-                            setEvolveOpen(false);
-                          } else {
-                            void handleOpenEvolveDraft(selected);
-                          }
-                        }}
-                      >
-                        <Icon name="sparkles" />
-                        <span>{drafting ? t.draftingCase : t.autoEvolve}</span>
-                      </button>
-                      {selected.linked_job_id && onOpenJobByID && !selected.regressed ? (
-                        <>
-                          <button
-                            type="button"
-                            className="secondary-button compact"
-                            onClick={() => onOpenJobByID(selected.linked_job_id!)}
-                          >
-                            <Icon name="outputs" />
-                            <span>{t.openEvalCI}</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary-button compact"
-                            disabled={launchingID === selected.id}
-                            onClick={() => void launchAnalysis(selected)}
-                          >
-                            <Icon name="refresh" />
-                            <span>{launchingID === selected.id ? t.launching : t.reanalyze}</span>
-                          </button>
-                        </>
-                      ) : (
+                      <div className="signal-detail-badges">
+                        <span className={`sev-badge sev-${selected.severity} mono`}>
+                          {selected.severity.toUpperCase()}
+                        </span>
+                        {selected.regressed ? <span className="regressed-pill mono">REGRESSED</span> : null}
+                        <span className="detector-tag mono">{selected.detector_id}</span>
                         <button
                           type="button"
-                          className="secondary-button compact"
-                          disabled={launchingID === selected.id}
-                          onClick={() => void launchAnalysis(selected)}
+                          className="id-copy-chip"
+                          onClick={() => void handleCopy(selected.id, selected.id)}
+                          title={selected.id}
                         >
-                          <Icon name="outputs" />
-                          <span>{launchingID === selected.id ? t.launching : t.launchDiagnosis}</span>
+                          <span className="mono">{selected.id}</span>
+                          <Icon name={copiedID === selected.id ? "check" : "copy"} />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="secondary-button compact"
-                        onClick={() => onOpenTrace(selected.latest_trace_id, selected.agent_id, selected.sample_span_id)}
-                      >
-                        <Icon name="activity" />
-                        <span>{t.openWaterfall}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={bridgeOpen ? "secondary-button compact active-toggle" : "secondary-button compact"}
-                        onClick={() => setBridgeOpen((v) => !v)}
-                      >
-                        <Icon name="terminal" />
-                        <span>{t.localBridge}</span>
-                      </button>
+                      </div>
                     </div>
-                  </div>
-
-                  <div className="signal-title-triage-row">
-                    <h2>{selected.title}</h2>
                     <div className="triage-actions">
                       {selected.triage_status === "resolved" || selected.triage_status === "ignored" ? (
                         <button
@@ -1018,7 +952,76 @@ export function SignalsWorkbench({
                       )}
                     </div>
                   </div>
+
+                  <div className="signal-title-triage-row">
+                    <h2>{selected.title}</h2>
+                  </div>
                   <p className="signal-signature-line mono">{selected.signature}</p>
+
+                  <div className="signal-detail-actions">
+                    <button
+                      type="button"
+                      className={evolveOpen ? "primary-button compact active-toggle" : "primary-button compact"}
+                      disabled={drafting}
+                      onClick={() => {
+                        if (evolveOpen && trainDraft) {
+                          setEvolveOpen(false);
+                        } else {
+                          void handleOpenEvolveDraft(selected);
+                        }
+                      }}
+                    >
+                      <Icon name="sparkles" />
+                      <span>{drafting ? t.draftingCase : t.autoEvolve}</span>
+                    </button>
+                    {selected.linked_job_id && onOpenJobByID && !selected.regressed ? (
+                      <>
+                        <button
+                          type="button"
+                          className="secondary-button compact"
+                          onClick={() => onOpenJobByID(selected.linked_job_id!)}
+                        >
+                          <Icon name="outputs" />
+                          <span>{t.openEvalCI}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button compact"
+                          disabled={launchingID === selected.id}
+                          onClick={() => void launchAnalysis(selected)}
+                        >
+                          <Icon name="refresh" />
+                          <span>{launchingID === selected.id ? t.launching : t.reanalyze}</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="secondary-button compact"
+                        disabled={launchingID === selected.id}
+                        onClick={() => void launchAnalysis(selected)}
+                      >
+                        <Icon name="outputs" />
+                        <span>{launchingID === selected.id ? t.launching : t.launchDiagnosis}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="secondary-button compact"
+                      onClick={() => onOpenTrace(selected.latest_trace_id, selected.agent_id, selected.sample_span_id)}
+                    >
+                      <Icon name="activity" />
+                      <span>{t.openWaterfall}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={bridgeOpen ? "secondary-button compact active-toggle" : "secondary-button compact"}
+                      onClick={() => setBridgeOpen((v) => !v)}
+                    >
+                      <Icon name="terminal" />
+                      <span>{t.localBridge}</span>
+                    </button>
+                  </div>
                   {actionError ? <p className="inline-alert error" role="alert">{actionError}</p> : null}
                 </header>
 
@@ -1026,7 +1029,6 @@ export function SignalsWorkbench({
                   <section className="evolve-drawer" aria-label={t.evolveDrawerTitle}>
                     <div className="bridge-head">
                       <div>
-                        <span className="eyebrow">SIGNAL → DRAFT CASE → GEPA-PARETO EVOLVE</span>
                         <h3>{t.evolveDrawerTitle}</h3>
                         <p className="muted-text">{t.evolveDrawerSub}</p>
                       </div>
@@ -1158,7 +1160,7 @@ export function SignalsWorkbench({
                             <div className="evolve-draft-editor">
                               {activeDraft.verifier_summary ? (
                                 <div className="evolve-verifier-summary">
-                                  <span className="eyebrow">{t.verifierSummaryLabel}</span>
+                                  <span className="section-label">{t.verifierSummaryLabel}</span>
                                   <p>{activeDraft.verifier_summary}</p>
                                 </div>
                               ) : null}
@@ -1240,7 +1242,6 @@ export function SignalsWorkbench({
                   <section className="cli-bridge-panel" aria-label={t.bridgeTitle}>
                     <div className="bridge-head">
                       <div>
-                        <span className="eyebrow">CODING AGENT CONTEXT BRIDGE</span>
                         <h3>{t.bridgeTitle}</h3>
                       </div>
                       <button type="button" className="ghost-button xs" onClick={() => setBridgeOpen(false)}>
@@ -1250,7 +1251,7 @@ export function SignalsWorkbench({
                     <p className="muted-text">{t.bridgeDesc}</p>
                     <pre className="code-well mono">{buildCliPullCommand(selected.id, window.location.origin)}</pre>
                     <div className="cli-cmd-row">
-                      <span className="eyebrow">{t.cliEvolveLabel}</span>
+                      <span className="section-label">{t.cliEvolveLabel}</span>
                       <div className="cli-cmd-line">
                         <code className="mono">{buildCliEvolveCommand(selected.id)}</code>
                         <button
@@ -1264,7 +1265,7 @@ export function SignalsWorkbench({
                       </div>
                     </div>
                     <div className="cli-cmd-row">
-                      <span className="eyebrow">{t.cliApplyLabel}</span>
+                      <span className="section-label">{t.cliApplyLabel}</span>
                       <div className="cli-cmd-line">
                         <code className="mono">{buildCliApplyCommand(selected.linked_job_id || "<job-id>")}</code>
                         <button
@@ -1311,7 +1312,7 @@ export function SignalsWorkbench({
 
                 <section className="flywheel-stepper-card">
                   <div className="stepper-head">
-                    <span className="eyebrow">{t.flywheelTitle}</span>
+                    <span className="section-label">{t.flywheelTitle}</span>
                     <span className={`stage-pill tone-${signalStageMeta(selected.stage, locale).tone}`}>
                       {signalStageMeta(selected.stage, locale).label}
                     </span>
@@ -1418,7 +1419,7 @@ export function SignalsWorkbench({
                   ) : null}
 
                   <div className="objective-preview">
-                    <span className="eyebrow">{t.recommendedObjective}</span>
+                    <span className="section-label">{t.recommendedObjective}</span>
                     <p>{selected.recommended_objective}</p>
                   </div>
                 </section>
@@ -1467,7 +1468,7 @@ function SignalTrendChart({ buckets, title }: { buckets: SignalTrendBucket[]; ti
   return (
     <div className="trend-chart">
       <div className="trend-head">
-        <span className="eyebrow">{title}</span>
+        <span className="section-label">{title}</span>
         <span className="mono muted-meta">{buckets.reduce((acc, b) => acc + b.count, 0)}</span>
       </div>
       <div className="trend-bars" role="img" aria-label={title}>

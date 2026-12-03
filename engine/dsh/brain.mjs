@@ -13,13 +13,16 @@ import ToolRuntime from "@deepseek-ai/dsh-tools";
 
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
+import { applyTextHooks, loadGuardedPlugins, resolveHarnessPolicy } from "./plugins.mjs";
 
 const input = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const request = JSON.parse((await input.next()).value);
 const config = JSON.parse(await readFile(process.argv[2], "utf8"));
-assert.ok(Object.keys(config).every(key => ["personaPrefix", "skills"].includes(key)));
+assert.ok(Object.keys(config).every(key => ["personaPrefix", "skills", "harnessPolicy", "plugins"].includes(key)));
 assert.equal(typeof config.personaPrefix, "string");
 assert.ok(config.personaPrefix.trim() && !config.personaPrefix.includes("{{"));
+const policy = resolveHarnessPolicy(config.harnessPolicy);
+const guardedPlugins = loadGuardedPlugins(config.plugins);
 const textOf = message => typeof message.content === "string"
   ? message.content : message.content.filter(block => block.type === "text").map(block => block.text).join("\n");
 let usage = null;
@@ -31,8 +34,10 @@ class Responses extends LlmAdapter {
 
   async *stream(call) {
     const input = call.messages.map(message => ({ role: message.role, content: textOf(message) }));
+    const deadlineSignal = AbortSignal.timeout(policy.maxTurnSeconds * 1000);
+    const signal = call.signal ? AbortSignal.any([call.signal, deadlineSignal]) : deadlineSignal;
     const response = await fetch(request.base_url.replace(/\/$/, "") + "/responses", {
-      method: "POST", redirect: "error", signal: call.signal,
+      method: "POST", redirect: "error", signal,
       headers: { authorization: "Bearer " + request.api_key, "content-type": "application/json" },
       body: JSON.stringify({ model: request.model, input, stream: false, store: false }),
     });
@@ -66,11 +71,15 @@ try {
   await ctx.plugin(LlmRuntime);
   await ctx.plugin(SessionStore);
   await ctx.plugin(SessionProjection);
-  await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, includeRuntimeContext: false, personaPrefix: config.personaPrefix });
+  await ctx.plugin(SystemPrompt, {
+    includeHarnessIdentity: policy.includeHarnessIdentity,
+    includeRuntimeContext: policy.includeRuntimeContext,
+    personaPrefix: config.personaPrefix,
+  });
   await ctx.plugin(ToolRuntime);
   await ctx.plugin(NativeExecutor);
   await ctx.plugin(AgentRegistry);
-  await ctx.plugin(AgentLoop, { agents: [], maxParallelToolCalls: 1 });
+  await ctx.plugin(AgentLoop, { agents: [], maxParallelToolCalls: policy.maxParallelToolCalls });
   ctx.llm.registerAdapter(["openflywheel"], new Responses());
   let final = "";
   let completed = false;
@@ -80,6 +89,15 @@ try {
     agentOptions: { provider: "openflywheel", model: request.model },
     async setup(scope) {
       scope.provide("workingDirectory", { ensure: async () => process.cwd() });
+      for (const [idx, section] of guardedPlugins.promptSections.entries()) {
+        scope.systemPrompt.section({
+          name: section.name,
+          order: 10 + idx,
+          complete: true,
+          interpolate: false,
+          text: () => section.text,
+        });
+      }
       await scope.plugin(Skills);
       for (const [name, content] of Object.entries(config.skills ?? {})) {
         assert.equal(typeof content, "string");
@@ -93,11 +111,13 @@ try {
       });
     },
   });
+  const transformedInput = applyTextHooks(guardedPlugins.beforeInputHooks, request.input);
   handle.agent.followup(createUserMessage({ source: { kind: "user" },
-    content: [{ type: "text", text: Object.keys(config.skills ?? {}).map(name => "/" + name).join(" ") + "\n" + request.input }] }));
+    content: [{ type: "text", text: Object.keys(config.skills ?? {}).map(name => "/" + name).join(" ") + "\n" + transformedInput }] }));
   await handle.agent.whenIdle();
   if (!completed || !final) throw new Error("DSH turn failed");
-  console.log(JSON.stringify({ text: final, usage }));
+  const transformedOutput = applyTextHooks(guardedPlugins.afterOutputHooks, final).slice(0, policy.maxOutputChars);
+  console.log(JSON.stringify({ text: transformedOutput, usage, policy }));
 } finally {
   await ctx.fiber.dispose();
   process.stdin.destroy();

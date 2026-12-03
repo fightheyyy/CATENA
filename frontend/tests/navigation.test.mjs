@@ -3,9 +3,8 @@ import test from "node:test";
 import { primaryNavigationRoutes, readNavigation, navigationURL } from "../src/navigation.ts";
 
 test("primary navigation follows the focused cloud workspace", () => {
-  assert.deepEqual(primaryNavigationRoutes, ["traces", "reports", "connections"]);
+  assert.deepEqual(primaryNavigationRoutes, ["traces", "reports", "studio", "connections"]);
   assert.equal(primaryNavigationRoutes.includes("home"), false);
-  assert.equal(primaryNavigationRoutes.includes("studio"), false);
   assert.equal(primaryNavigationRoutes.includes("settings"), false);
 });
 

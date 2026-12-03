@@ -66,6 +66,11 @@ func TestValidTargetBaselineAllHarnessesAndRejections(t *testing.T) {
 	}{
 		{"dsh-basic", "dsh", map[string]string{"dsh-system-prompt.json": prompt}},
 		{"dsh-with-skill", "dsh", map[string]string{"dsh-system-prompt.json": prompt, ".agents/skills/format-output/SKILL.md": "Format cleanly."}},
+		{"dsh-with-policy-and-plugin", "dsh", map[string]string{
+			"dsh-system-prompt.json":       prompt,
+			"dsh-harness-policy.json":      `{"maxParallelToolCalls":2,"maxOutputChars":4096,"loopGuardThreshold":3}`,
+			".dsh/plugins/output-guard.mjs": `function register(api) { api.afterModelOutput((s) => s.trim()); }`,
+		}},
 		{"codex-agents-md", "codex", map[string]string{"AGENTS.md": "Always verify commands before running."}},
 		{"codex-with-skill", "codex", map[string]string{"AGENTS.md": "Use rg only if installed.", ".agents/skills/safe-shell/SKILL.md": "Check command availability."}},
 		{"codex-skill-only", "codex", map[string]string{".agents/skills/safe-shell/SKILL.md": "Check command availability."}},
@@ -86,6 +91,11 @@ func TestValidTargetBaselineAllHarnessesAndRejections(t *testing.T) {
 	}{
 		{"empty", map[string]string{}},
 		{"dsh-template-marker", map[string]string{"dsh-system-prompt.json": `{"personaPrefix":"{{bad}}"}`}},
+		{"dsh-policy-unknown-key", map[string]string{"dsh-system-prompt.json": prompt, "dsh-harness-policy.json": `{"badKey":1}`}},
+		{"dsh-policy-out-of-range", map[string]string{"dsh-system-prompt.json": prompt, "dsh-harness-policy.json": `{"maxParallelToolCalls":99}`}},
+		{"dsh-plugin-blocked-import", map[string]string{"dsh-system-prompt.json": prompt, ".dsh/plugins/bad.mjs": `import fs from "node:fs"; function register(api) {}`}},
+		{"dsh-plugin-blocked-process", map[string]string{"dsh-system-prompt.json": prompt, ".dsh/plugins/bad.mjs": `function register(api) { process.exit(1); }`}},
+		{"dsh-plugin-missing-register", map[string]string{"dsh-system-prompt.json": prompt, ".dsh/plugins/bad.mjs": `const x = 1;`}},
 		{"dsh-mixed-codex", map[string]string{"dsh-system-prompt.json": prompt, "AGENTS.md": "conflict"}},
 		{"dsh-mixed-claude", map[string]string{"dsh-system-prompt.json": prompt, "CLAUDE.md": "conflict"}},
 		{"codex-mixed-claude", map[string]string{"AGENTS.md": "a", "CLAUDE.md": "b"}},

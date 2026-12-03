@@ -1592,7 +1592,7 @@ func findCandidateArtifact(artifacts []artifactRecord) *artifactRecord {
 func inferHarnessFromFiles(files map[string]string) string {
 	for p := range files {
 		clean := filepath.ToSlash(p)
-		if clean == "dsh-system-prompt.json" {
+		if clean == "dsh-system-prompt.json" || clean == "dsh-harness-policy.json" || strings.HasPrefix(clean, ".dsh/") {
 			return "dsh"
 		}
 		if clean == "CLAUDE.md" || strings.HasPrefix(clean, ".claude/") {
@@ -1654,7 +1654,16 @@ func readLocalBaseline(dir, harness string) (map[string]string, error) {
 		}
 	case "dsh":
 		readIfExists("dsh-system-prompt.json")
+		readIfExists("dsh-harness-policy.json")
 		readSkills(".agents/skills")
+		if pluginMatches, _ := filepath.Glob(filepath.Join(absDir, ".dsh", "plugins", "*.mjs")); len(pluginMatches) > 0 {
+			for _, m := range pluginMatches {
+				rel, err := filepath.Rel(absDir, m)
+				if err == nil {
+					readIfExists(filepath.ToSlash(rel))
+				}
+			}
+		}
 		if _, ok := files["dsh-system-prompt.json"]; !ok {
 			files["dsh-system-prompt.json"] = `{"personaPrefix":"You are a helpful shell assistant."}`
 		}

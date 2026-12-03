@@ -248,12 +248,17 @@ func targetModifiablePaths(harness string) []string {
 	case "codex":
 		return []string{"AGENTS.md", ".agents/skills/*/SKILL.md"}
 	default:
-		return []string{"dsh-system-prompt.json", ".agents/skills/*/SKILL.md"}
+		return []string{"dsh-system-prompt.json", "dsh-harness-policy.json", ".agents/skills/*/SKILL.md", ".dsh/plugins/*.mjs"}
 	}
 }
 
 func isTargetArtifactPath(path string) bool {
-	return path == "dsh-system-prompt.json" || path == "AGENTS.md" || path == "CLAUDE.md" || strings.HasSuffix(path, "/SKILL.md")
+	return path == "dsh-system-prompt.json" ||
+		path == "dsh-harness-policy.json" ||
+		path == "AGENTS.md" ||
+		path == "CLAUDE.md" ||
+		strings.HasSuffix(path, "/SKILL.md") ||
+		(strings.HasPrefix(path, ".dsh/plugins/") && strings.HasSuffix(path, ".mjs"))
 }
 
 func targetContentPreserved(original, sanitized json.RawMessage) bool {

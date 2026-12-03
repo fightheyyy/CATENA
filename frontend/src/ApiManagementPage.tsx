@@ -4,18 +4,14 @@ import { registeredAgentSummaries } from "./agentConnection";
 import { copyText } from "./clipboard";
 import { AgentConnectionGuide } from "./AgentConnectionGuide";
 import { Icon } from "./Icons";
-import type { AgentSummary, ApiToken, AnalysisModelSettings, SystemStatus, WorkspaceData } from "./types";
+import type { AgentSummary, ApiToken, AnalysisModelSettings, WorkspaceData } from "./types";
 
 type Locale = "zh" | "en";
 
 const apiCopy = {
   zh: {
-    harnessTitle: "Managed Execution Harness",
-    harnessWorkers: "活跃 Brain Workers",
-    harnessRunning: "运行中 / 排队",
-    harnessCompleted: "已完成 / 失败",
-    harnessBlocked: "副作用熔断",
-    harnessSandbox: "沙箱策略",
+    pageTitle: "接入与模型",
+    pageSubtitle: "注册被观测的目标生产 Agent（Codex / Claude Code / OTLP），并配置供 Managed Agent 使用的分析模型服务。",
     llmTitle: "分析模型服务",
     llmProvider: "Provider",
     llmBaseURL: "Base URL",
@@ -57,12 +53,8 @@ const apiCopy = {
     recreate: "重新生成",
   },
   en: {
-    harnessTitle: "Managed Execution Harness",
-    harnessWorkers: "Active Workers",
-    harnessRunning: "Running / Queued",
-    harnessCompleted: "Completed / Failed",
-    harnessBlocked: "Side-effect Blocked",
-    harnessSandbox: "Sandbox Policy",
+    pageTitle: "Connections & Model",
+    pageSubtitle: "Register target production Agents (Codex / Claude Code / OTLP) and configure the LLM service for Managed Agents.",
     llmTitle: "Analysis Model Service",
     llmProvider: "Provider",
     llmBaseURL: "Base URL",
@@ -135,7 +127,6 @@ export function ApiManagementPage({
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
   const [confirmID, setConfirmID] = useState("");
   const [revokedAgentIDs, setRevokedAgentIDs] = useState<Set<string>>(() => new Set());
-  const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
 
   const [llm, setLLM] = useState<AnalysisModelSettings>({
     provider: "",
@@ -153,19 +144,6 @@ export function ApiManagementPage({
   const [llmError, setLLMError] = useState("");
   const [confirmLLMClear, setConfirmLLMClear] = useState(false);
   const otlpEndpoint = `${window.location.origin}/v1/otlp/v1/traces`;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    api
-      .systemStatus(controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) setSystemStatus(value);
-      })
-      .catch(() => {
-        /* System status is optional in minimal fixtures. */
-      });
-    return () => controller.abort();
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -343,46 +321,19 @@ export function ApiManagementPage({
     }
   };
 
-  const harness = systemStatus?.harness;
-  const turns = harness?.brain_turns;
-
   return (
     <section className="page connections-page">
-      <section className="harness-status-bar" aria-label={t.harnessTitle}>
-        <div className="harness-bar-title">
-          <span className={`live-dot ${systemStatus?.status === "ready" || systemStatus?.status === "ok" ? "ok" : ""}`} />
-          <strong>{t.harnessTitle}</strong>
-          <span className="badge mono">{harness?.mode ?? systemStatus?.status ?? "checking"}</span>
+      <header className="page-header">
+        <div>
+          <h1>{t.pageTitle}</h1>
+          <p className="muted-text">{t.pageSubtitle}</p>
         </div>
-        <div className="harness-metrics">
-          <div className="harness-metric">
-            <span>{t.harnessWorkers}</span>
-            <strong className="mono">{turns ? turns.active_workers : "—"}</strong>
-          </div>
-          <div className="harness-metric">
-            <span>{t.harnessRunning}</span>
-            <strong className="mono">{turns ? `${turns.running} / ${turns.queued}` : "—"}</strong>
-          </div>
-          <div className="harness-metric">
-            <span>{t.harnessCompleted}</span>
-            <strong className="mono">{turns ? `${turns.completed} / ${turns.failed}` : "—"}</strong>
-          </div>
-          <div className={`harness-metric ${turns && turns.unsafe_side_effect_blocked > 0 ? "warn" : ""}`}>
-            <span>{t.harnessBlocked}</span>
-            <strong className="mono">{turns ? turns.unsafe_side_effect_blocked : "—"}</strong>
-          </div>
-          <div className="harness-metric policy">
-            <span>{t.harnessSandbox}</span>
-            <code className="mono">{harness?.sandbox_policy ?? systemStatus?.trace_store ?? "—"}</code>
-          </div>
-        </div>
-      </section>
+      </header>
 
       <div className="connections-grid">
         <section className="surface-card">
           <header className="card-head">
             <div>
-              <span className="eyebrow">OTLP INGEST</span>
               <h2>{t.createTitle}</h2>
             </div>
             <span className="count-pill mono">{agents.length}</span>
@@ -509,7 +460,6 @@ export function ApiManagementPage({
         <section className="surface-card">
           <header className="card-head">
             <div>
-              <span className="eyebrow">ANALYSIS BRAIN LLM</span>
               <h2>{t.llmTitle}</h2>
             </div>
             <span className={`status-badge ${llm.configured ? "ok" : "neutral"}`}>

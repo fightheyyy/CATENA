@@ -10,7 +10,7 @@ from harbor.agents.base import BaseAgent
 from harbor.agents.capabilities import AgentCapabilities
 from harbor.models.trajectories.trajectory import Trajectory
 
-from ..contracts import DSH_PROMPT, validate_files
+from ..contracts import DSH_HARNESS_POLICY, DSH_PROMPT, is_dsh_plugin_path, validate_files
 
 CREDENTIALS: dict[str, dict[str, str]] = {}
 
@@ -22,9 +22,24 @@ class DSHAgent(BaseAgent):
         super().__init__(*args, **kwargs)
         self.credentials = CREDENTIALS[credential_ref]
         files = validate_files(harness_files)
-        self.config = json.dumps({**json.loads(files[DSH_PROMPT]), "skills": {
-            path.split("/")[-2]: content for path, content in files.items() if path != DSH_PROMPT
-        }})
+        payload = {
+            **json.loads(files[DSH_PROMPT]),
+            "skills": {
+                path.split("/")[-2]: content
+                for path, content in files.items()
+                if path not in (DSH_PROMPT, DSH_HARNESS_POLICY) and not is_dsh_plugin_path(path)
+            },
+        }
+        if DSH_HARNESS_POLICY in files:
+            payload["harnessPolicy"] = json.loads(files[DSH_HARNESS_POLICY])
+        plugins = {
+            path.split("/")[-1][:-4]: content
+            for path, content in files.items()
+            if is_dsh_plugin_path(path)
+        }
+        if plugins:
+            payload["plugins"] = plugins
+        self.config = json.dumps(payload, ensure_ascii=False)
 
     @staticmethod
     def name():

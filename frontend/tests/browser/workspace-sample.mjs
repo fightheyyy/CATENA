@@ -24,8 +24,18 @@ export function populateWorkspace(state) {
     session_id: `sample-session-${i + 1}`, input_preview: title, span_count: 4 + i,
     error_count: i === 2 ? 1 : 0, start_time: iso(i * 76 + 10), end_time: iso(i * 76 + 9) }));
   state.jobComplete = true;
-  state.completedJob.objective = "先确认结果，再开始下一步";
-  state.completedJob.artifacts[0].payload.files["AGENTS.md"] = "# 先确认结果，再开始下一步\n每次执行完一个动作，先检查实际结果。";
+  state.completedJob.objective = "消除工具重试循环并规范最终输出格式（L1 Prompt + L2 Harness Policy + L3 DSH Plugin）";
+  state.completedJob.artifacts[0].payload.files = {
+    "dsh-system-prompt.json": JSON.stringify({ personaPrefix: "先检查工具结果与退出码，再进入下一步；返回干净的最终结果。" }, null, 2),
+    "dsh-harness-policy.json": JSON.stringify({ maxParallelToolCalls: 2, maxToolRetries: 2, maxOutputChars: 8192, loopGuardThreshold: 3 }, null, 2),
+    ".dsh/plugins/output-guard.mjs": [
+      "// Guarded DSH Cordis middleware — runs in frozen VM with zero host imports",
+      "function register(api) {",
+      '  api.addPromptSection("clean-output", "Return raw verified values without extra markdown wrappers.");',
+      "  api.afterModelOutput((text) => text.replace(/^```[a-z]*\\n|\\n```$/g, \"\").trim());",
+      "}",
+    ].join("\n"),
+  };
   state.completedJob.source_trace_ids = state.traces.slice(0, 2).map(t=>t.trace_id);
   state.memories = [
     "CATENA 的界面应该精简、优美，让人愿意每天打开。复杂的运行详情可以按需展开，内容本身应该优先。",
@@ -36,6 +46,47 @@ export function populateWorkspace(state) {
     "用实际的任务经历理解工作习惯，避免从零散记录中给一个人贴标签。",
   ].map((content, i) => ({ id: String(i + 1), content, created_at: iso(i * 125),
     metadata: { conversation_id: `sample-conversation-${i + 1}`, agent_id: state.agents[i % 3].agent_id } }));
+  state.systemStatus = {
+    status: "ready",
+    trace_store: "available",
+    harness: {
+      mode: "managed_resident_brain",
+      sandbox_policy: "lazy_turn_local_no_egress",
+      brain_turns: {
+        active_workers: 2,
+        running: 1,
+        queued: 0,
+        completed: 14,
+        failed: 1,
+        unsafe_side_effect_blocked: 0,
+      },
+    },
+  };
+  state.modelConfigured = true;
+  state.definitions = [
+    {
+      id: "def-codex-investigator",
+      revision: 3,
+      name: "Codex 根因诊断与 RSI 飞轮",
+      description: "自动排查工具重试与环境缺失故障，产出 Harbor 验证补丁",
+      model: "",
+      system_prompt: "根据目标 Agent 的运行记录定位根因，引用具体 Trace/Span 证据，输出可验证的 AGENTS.md / SKILL.md 改进方案。",
+      skills: [{ name: "trace-forensics", content: "先检查 error span 与非零退出码，再验证上下文是否缺依赖命令。" }],
+      tools: ["list_traces", "get_trace", "shell"],
+      workflow: "flywheel",
+    },
+    {
+      id: "def-claude-auditor",
+      revision: 1,
+      name: "Claude Code 链路取证 Agent",
+      description: "只读调查跨工具调用失败，不触发沙箱副作用",
+      model: "",
+      system_prompt: "仅使用只读 Trace 工具定位 Claude Code 失败原因，明确列出观察事实、根因假设与不确定性。",
+      skills: [],
+      tools: ["list_traces", "get_trace"],
+      workflow: "investigate",
+    },
+  ];
   state.memoryReady = true;
   state.memorySearch = { success: true, query: "产品", search_time_ms: 21,
     facts: [{ ...state.memories[0], score: .93 }],

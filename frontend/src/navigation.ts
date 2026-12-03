@@ -1,4 +1,4 @@
-export const primaryNavigationRoutes = ["traces", "reports", "connections"] as const;
+export const primaryNavigationRoutes = ["traces", "reports", "studio", "connections"] as const;
 
 export const routePaths = {
   traces: "/traces",
@@ -44,8 +44,9 @@ export function navigationURL(route: Route, selection: EvidenceSelection = {}) {
   return routePaths[route === "assistant" ? "studio" : route] + (query.size ? `?${query}` : "");
 }
 
-export function navigationModule(route: Route): "traces" | "reports" | "connections" {
+export function navigationModule(route: Route): "traces" | "reports" | "studio" | "connections" {
   if (["traces", "signals", "agents"].includes(route)) return "traces";
   if (["reports", "issues", "datasets", "evolution", "versions", "home"].includes(route)) return "reports";
+  if (["studio", "assistant"].includes(route)) return "studio";
   return "connections";
 }

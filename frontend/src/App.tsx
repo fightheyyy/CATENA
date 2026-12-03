@@ -20,14 +20,14 @@ type Theme = "system" | "light" | "dark";
 const copy = {
   zh: {
     nav: {
-      connections: "接入与策略",
-      studio: "诊断策略",
+      connections: "接入与模型",
+      studio: "Managed Agent",
       reports: "评测 CI",
       home: "概览",
-      assistant: "诊断策略",
+      assistant: "Managed Agent",
       cases: "评测",
       agents: "Agent",
-      apiKeys: "接入与策略",
+      apiKeys: "接入与模型",
       conversations: "对话",
       traces: "Traces",
       signals: "故障信号",
@@ -62,10 +62,10 @@ const copy = {
   en: {
     nav: {
       connections: "Connections",
-      studio: "Policies",
+      studio: "Managed Agent",
       reports: "Eval CI",
       home: "Overview",
-      assistant: "Policies",
+      assistant: "Managed Agent",
       cases: "Evaluations",
       agents: "Agents",
       apiKeys: "Connections",
@@ -427,7 +427,6 @@ function Landing({ locale, onLocale, loginURL, oauthError }: { locale: Locale; o
       </header>
       <section className="landing-hero">
         <div className="landing-copy">
-          <span className="eyebrow">{t.landingEyebrow}</span>
           <h1>{t.landingTitle}</h1>
           <p>{t.landingBody}</p>
           {oauthErrorMessage ? <p className="inline-alert error" role="alert">{oauthErrorMessage}</p> : null}
@@ -709,31 +708,6 @@ function RouteView({
           </div>
         </div>
       ) : null}
-      {mod === "connections" && route !== "settings" ? (
-        <div className="module-subnav">
-          <div className="module-subnav-head">
-            <h1>{zh ? "接入与策略" : "Connections"}</h1>
-            <nav className="module-tabs" aria-label={zh ? "接入与策略" : "Connections"}>
-              <button
-                type="button"
-                className={route === "connections" || route === "apiKeys" ? "module-tab active" : "module-tab"}
-                aria-current={route === "connections" || route === "apiKeys" ? "page" : undefined}
-                onClick={() => onNavigate("connections")}
-              >
-                {zh ? "目标 Agent 与模型" : "Targets & Model"}
-              </button>
-              <button
-                type="button"
-                className={route === "studio" || route === "assistant" ? "module-tab active" : "module-tab"}
-                aria-current={route === "studio" || route === "assistant" ? "page" : undefined}
-                onClick={() => onNavigate("studio")}
-              >
-                {zh ? "诊断策略与 Skills" : "Policies & Skills"}
-              </button>
-            </nav>
-          </div>
-        </div>
-      ) : null}
       {content}
     </Suspense>
   );
@@ -764,6 +738,7 @@ function Settings({
         <section className="settings-card">
           <div className="settings-card-copy">
             <h2>{t.language}</h2>
+            <p className="muted-text">{locale === "zh" ? "控制台界面文案与时间格式" : "Console interface copy and date formatting"}</p>
           </div>
           <div className="segmented-control" role="group" aria-label={t.language}>
             <button className={locale === "zh" ? "active" : ""} type="button" onClick={() => onLocale("zh")}>中文</button>
@@ -773,6 +748,7 @@ function Settings({
         <section className="settings-card">
           <div className="settings-card-copy">
             <h2>{t.theme}</h2>
+            <p className="muted-text">{locale === "zh" ? "跟随系统或手动切换浅色 / 深色模式" : "Follow system preference or switch light / dark mode"}</p>
           </div>
           <div className="segmented-control" role="group" aria-label={t.theme}>
             <button className={theme === "system" ? "active" : ""} type="button" onClick={() => onTheme("system")}>{t.themeSystem}</button>
