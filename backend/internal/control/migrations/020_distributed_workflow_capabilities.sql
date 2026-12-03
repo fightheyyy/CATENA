@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS workflow_capabilities (
   previous_job_id TEXT NOT NULL DEFAULT '',
   definition JSONB,
   in_flight BOOLEAN NOT NULL DEFAULT FALSE,
+  in_flight_until TIMESTAMPTZ,
   turn_seq INTEGER NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   UNIQUE (job_id, job_fence)

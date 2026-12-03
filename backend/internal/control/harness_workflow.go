@@ -174,10 +174,11 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 	if access.kind == "improve" {
 		maxTurns = maxImproveWorkflowTurns
 	}
+	slotTTL := time.Duration(turn.Timeout+110) * time.Second
 	var seq int
 	if isPG {
 		var slotErr error
-		seq, slotErr = pgStore.acquireWorkflowTurnSlot(r.Context(), capKey, maxTurns)
+		seq, slotErr = pgStore.acquireWorkflowTurnSlot(r.Context(), capKey, maxTurns, slotTTL)
 		if errors.Is(slotErr, errWorkflowTurnInFlight) {
 			writeProblem(w, 409, "workflow turn already in flight")
 			return
@@ -299,10 +300,19 @@ func (s *HTTPServer) startWorkflowTurn(w http.ResponseWriter, r *http.Request) {
 	var body []byte
 	for {
 		var state string
-		err = store.db.QueryRowContext(ctx, `SELECT state,result FROM brain_turns WHERE turn_id=$1 AND job_fence=$2`,
-			turnID, access.lease.Fence).Scan(&state, &body)
+		var parentLive bool
+		err = store.db.QueryRowContext(ctx, `SELECT b.state, b.result,
+				(j.worker_id = $3 AND j.state = 'running' AND NOT j.cancel_requested AND j.lease_until > clock_timestamp())
+			FROM brain_turns b
+			JOIN spiral_evolution_jobs j ON j.job_id = b.job_id AND j.fencing_token = b.job_fence
+			WHERE b.turn_id = $1 AND b.job_fence = $2`,
+			turnID, access.lease.Fence, access.lease.WorkerID).Scan(&state, &body, &parentLive)
 		if err != nil || state == "failed" {
 			writeProblem(w, 502, "Brain execution failed")
+			return
+		}
+		if !parentLive {
+			writeProblem(w, 409, "workflow lease ended")
 			return
 		}
 		if state == "completed" {

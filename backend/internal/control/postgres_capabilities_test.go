@@ -11,9 +11,9 @@ func TestPostgresMultiReplicaWorkflowCapability(t *testing.T) {
 	store, _ := isolatedQueuePostgres(t)
 	ctx := context.Background()
 	seeded := seedQueueJob(t, store)
-	claimed, lease, ok, err := store.ClaimAnalysisJob(ctx, "replica-a-worker", time.Minute)
-	if err != nil || !ok || claimed.ID != seeded.ID {
-		t.Fatalf("claim job: ok=%v err=%v", ok, err)
+	claimed, lease, err := store.ClaimAnalysisJob(ctx, "replica-a-worker", time.Minute, 3)
+	if err != nil || claimed.ID != seeded.ID {
+		t.Fatalf("claim job: id=%q err=%v", claimed.ID, err)
 	}
 
 	replicaA := &HTTPServer{store: store}
@@ -30,22 +30,29 @@ func TestPostgresMultiReplicaWorkflowCapability(t *testing.T) {
 		t.Fatalf("replica B failed to restore workflow capability: found=%v loaded=%+v", found, loaded)
 	}
 
-	seq1, err := store.acquireWorkflowTurnSlot(ctx, capKey, 2)
+	seq1, err := store.acquireWorkflowTurnSlot(ctx, capKey, 3, time.Minute)
 	if err != nil || seq1 != 1 {
 		t.Fatalf("first turn slot: seq=%d err=%v", seq1, err)
 	}
-	if _, err := store.acquireWorkflowTurnSlot(ctx, capKey, 2); !errors.Is(err, errWorkflowTurnInFlight) {
+	if _, err := store.acquireWorkflowTurnSlot(ctx, capKey, 3, time.Minute); !errors.Is(err, errWorkflowTurnInFlight) {
 		t.Fatalf("expected errWorkflowTurnInFlight while turn 1 is active, got %v", err)
 	}
 	store.releaseWorkflowTurnSlot(capKey)
 
-	seq2, err := store.acquireWorkflowTurnSlot(ctx, capKey, 2)
+	// Simulate a replica crash leaving in_flight=TRUE with an expired in_flight_until.
+	seq2, err := store.acquireWorkflowTurnSlot(ctx, capKey, 3, time.Millisecond)
 	if err != nil || seq2 != 2 {
 		t.Fatalf("second turn slot: seq=%d err=%v", seq2, err)
 	}
+	time.Sleep(15 * time.Millisecond)
+
+	seq3, err := store.acquireWorkflowTurnSlot(ctx, capKey, 3, time.Minute)
+	if err != nil || seq3 != 3 {
+		t.Fatalf("expected expired in_flight slot to recover: seq=%d err=%v", seq3, err)
+	}
 	store.releaseWorkflowTurnSlot(capKey)
 
-	if _, err := store.acquireWorkflowTurnSlot(ctx, capKey, 2); !errors.Is(err, errWorkflowTurnLimit) {
+	if _, err := store.acquireWorkflowTurnSlot(ctx, capKey, 3, time.Minute); !errors.Is(err, errWorkflowTurnLimit) {
 		t.Fatalf("expected errWorkflowTurnLimit after max turns, got %v", err)
 	}
 
@@ -59,13 +66,16 @@ func TestPostgresMultiReplicaTraceInvestigationCapability(t *testing.T) {
 	store, _ := isolatedQueuePostgres(t)
 	ctx := context.Background()
 	seeded := seedQueueJob(t, store)
-	claimed, lease, ok, err := store.ClaimAnalysisJob(ctx, "replica-a-worker", time.Minute)
-	if err != nil || !ok {
-		t.Fatalf("claim job: ok=%v err=%v", ok, err)
+	claimed, lease, err := store.ClaimAnalysisJob(ctx, "replica-a-worker", time.Minute, 3)
+	if err != nil || claimed.ID != seeded.ID {
+		t.Fatalf("claim job: id=%q err=%v", claimed.ID, err)
 	}
 
 	replicaA := &HTTPServer{store: store}
-	capInfo, closeQuery := replicaA.openTraceInvestigation(ctx, lease, claimed)
+	capInfo, closeQuery, err := replicaA.openTraceInvestigation(ctx, lease, claimed)
+	if err != nil {
+		t.Fatalf("openTraceInvestigation: %v", err)
+	}
 	defer closeQuery()
 	tokenHash := sessionTokenHash(capInfo.Token)
 

@@ -238,12 +238,15 @@ type traceQueryCapability struct {
 	Token string `json:"token"`
 }
 
-func (s *HTTPServer) openTraceInvestigation(ctx context.Context, lease AnalysisLease, job AnalysisJob) (traceQueryCapability, func()) {
+func (s *HTTPServer) openTraceInvestigation(ctx context.Context, lease AnalysisLease, job AnalysisJob) (traceQueryCapability, func(), error) {
 	q := &traceInvestigation{ctx: ctx, job: job, lease: lease, token: rand.Text(), listed: map[string]bool{}}
 	if pgStore, ok := s.store.(*PostgresStore); ok {
 		saveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_ = pgStore.upsertTraceInvestigationCapability(saveCtx, lease, sessionTokenHash(q.token))
+		err := pgStore.upsertTraceInvestigationCapability(saveCtx, lease, sessionTokenHash(q.token))
 		cancel()
+		if err != nil {
+			return traceQueryCapability{}, nil, err
+		}
 	}
 	s.traceInvestigations.Store(job.ID, q)
 	return traceQueryCapability{Job: job.ID, Token: q.token}, func() {
@@ -251,5 +254,5 @@ func (s *HTTPServer) openTraceInvestigation(ctx context.Context, lease AnalysisL
 		if pgStore, ok := s.store.(*PostgresStore); ok {
 			pgStore.deleteTraceInvestigationCapability(lease)
 		}
-	}
+	}, nil
 }

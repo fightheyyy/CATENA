@@ -22,8 +22,8 @@ func (s *PostgresStore) upsertWorkflowCapability(ctx context.Context, hash strin
 		def = []byte(access.definition)
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO workflow_capabilities
-		(capability_hash, job_id, worker_id, job_fence, owner_id, kind, session_id, previous_job_id, definition, in_flight, turn_seq, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, 0, clock_timestamp())
+		(capability_hash, job_id, worker_id, job_fence, owner_id, kind, session_id, previous_job_id, definition, in_flight, in_flight_until, turn_seq, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, NULL, 0, clock_timestamp())
 		ON CONFLICT (job_id, job_fence) DO UPDATE SET
 			capability_hash = EXCLUDED.capability_hash,
 			worker_id = EXCLUDED.worker_id,
@@ -33,6 +33,7 @@ func (s *PostgresStore) upsertWorkflowCapability(ctx context.Context, hash strin
 			previous_job_id = EXCLUDED.previous_job_id,
 			definition = EXCLUDED.definition,
 			in_flight = FALSE,
+			in_flight_until = NULL,
 			turn_seq = 0,
 			updated_at = clock_timestamp()`,
 		hash, access.lease.JobID, access.lease.WorkerID, access.lease.Fence,
@@ -71,13 +72,16 @@ func (s *PostgresStore) loadWorkflowCapability(ctx context.Context, hash string)
 	return &access, true
 }
 
-func (s *PostgresStore) acquireWorkflowTurnSlot(ctx context.Context, hash string, maxTurns int) (int, error) {
+func (s *PostgresStore) acquireWorkflowTurnSlot(ctx context.Context, hash string, maxTurns int, slotTTL time.Duration) (int, error) {
 	var seq int
 	err := s.db.QueryRowContext(ctx, `UPDATE workflow_capabilities c
-		SET in_flight = TRUE, turn_seq = c.turn_seq + 1, updated_at = clock_timestamp()
+		SET in_flight = TRUE,
+			in_flight_until = clock_timestamp() + ($3 * interval '1 millisecond'),
+			turn_seq = c.turn_seq + 1,
+			updated_at = clock_timestamp()
 		FROM spiral_evolution_jobs j
 		WHERE c.capability_hash = $1
-		  AND NOT c.in_flight
+		  AND (NOT c.in_flight OR c.in_flight_until IS NULL OR c.in_flight_until <= clock_timestamp())
 		  AND c.turn_seq < $2
 		  AND j.job_id = c.job_id
 		  AND j.worker_id = c.worker_id
@@ -85,7 +89,7 @@ func (s *PostgresStore) acquireWorkflowTurnSlot(ctx context.Context, hash string
 		  AND j.state = 'running'
 		  AND NOT j.cancel_requested
 		  AND j.lease_until > clock_timestamp()
-		RETURNING c.turn_seq`, hash, maxTurns).Scan(&seq)
+		RETURNING c.turn_seq`, hash, maxTurns, max(slotTTL.Milliseconds(), 1)).Scan(&seq)
 	if err == nil {
 		return seq, nil
 	}
@@ -95,7 +99,7 @@ func (s *PostgresStore) acquireWorkflowTurnSlot(ctx context.Context, hash string
 	var inFlight bool
 	var turnSeq int
 	var live bool
-	diagErr := s.db.QueryRowContext(ctx, `SELECT c.in_flight, c.turn_seq,
+	diagErr := s.db.QueryRowContext(ctx, `SELECT (c.in_flight AND c.in_flight_until IS NOT NULL AND c.in_flight_until > clock_timestamp()), c.turn_seq,
 		(j.worker_id = c.worker_id AND j.fencing_token = c.job_fence AND j.state = 'running' AND NOT j.cancel_requested AND j.lease_until > clock_timestamp())
 		FROM workflow_capabilities c
 		JOIN spiral_evolution_jobs j ON j.job_id = c.job_id
@@ -115,7 +119,7 @@ func (s *PostgresStore) acquireWorkflowTurnSlot(ctx context.Context, hash string
 func (s *PostgresStore) releaseWorkflowTurnSlot(hash string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, _ = s.db.ExecContext(ctx, `UPDATE workflow_capabilities SET in_flight = FALSE, updated_at = clock_timestamp() WHERE capability_hash = $1`, hash)
+	_, _ = s.db.ExecContext(ctx, `UPDATE workflow_capabilities SET in_flight = FALSE, in_flight_until = NULL, updated_at = clock_timestamp() WHERE capability_hash = $1`, hash)
 }
 
 func (s *PostgresStore) upsertTraceInvestigationCapability(ctx context.Context, lease AnalysisLease, tokenHash string) error {

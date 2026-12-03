@@ -67,7 +67,7 @@ type analysisWorkflow struct {
 	}
 	engine      *EngineClient
 	credentials func(context.Context, string) (AnalysisModelCredentials, error)
-	openQuery   func(context.Context, AnalysisLease, AnalysisJob) (traceQueryCapability, func())
+	openQuery   func(context.Context, AnalysisLease, AnalysisJob) (traceQueryCapability, func(), error)
 	openTurn    func(context.Context, AnalysisLease, string, string, string, string) (string, func(), error)
 }
 
@@ -105,7 +105,10 @@ func (s analysisWorkflow) execute(ctx context.Context, lease AnalysisLease, job 
 	var payload any
 	var path string
 	if job.Pipeline == "analyze" {
-		query, closeQuery := s.openQuery(ctx, lease, job)
+		query, closeQuery, queryErr := s.openQuery(ctx, lease, job)
+		if queryErr != nil {
+			return queryErr
+		}
 		defer closeQuery()
 		common.Schema = engineTurnRequestSchema
 		path = "/v3/analyze"

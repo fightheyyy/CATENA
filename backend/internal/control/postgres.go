@@ -58,7 +58,7 @@ func (s *PostgresStore) migrate(ctx context.Context) error {
 	if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS catena_schema_migrations(version INTEGER PRIMARY KEY,applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
 		return err
 	}
-	for _, version := range []int{2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20} {
+	for _, version := range []int{2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21} {
 		var applied bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM catena_schema_migrations WHERE version=$1)`, version).Scan(&applied); err != nil {
 			return err
@@ -66,7 +66,7 @@ func (s *PostgresStore) migrate(ctx context.Context) error {
 		if applied {
 			continue
 		}
-		name := map[int]string{2: "002_v2.sql", 3: "003_rebirth.sql", 10: "010_retire_hosting.sql", 11: "011_workflow_sessions.sql", 12: "012_brain_turns.sql", 13: "013_flywheels.sql", 14: "014_brain_tool_safety.sql", 15: "015_workflow_events.sql", 16: "016_brain_capabilities.sql", 17: "017_agent_definitions.sql", 18: "018_signals_and_detectors.sql", 19: "019_brain_turn_budget_and_signals.sql", 20: "020_distributed_workflow_capabilities.sql"}[version]
+		name := map[int]string{2: "002_v2.sql", 3: "003_rebirth.sql", 10: "010_retire_hosting.sql", 11: "011_workflow_sessions.sql", 12: "012_brain_turns.sql", 13: "013_flywheels.sql", 14: "014_brain_tool_safety.sql", 15: "015_workflow_events.sql", 16: "016_brain_capabilities.sql", 17: "017_agent_definitions.sql", 18: "018_signals_and_detectors.sql", 19: "019_brain_turn_budget_and_signals.sql", 20: "020_distributed_workflow_capabilities.sql", 21: "021_workflow_capability_in_flight_ttl.sql"}[version]
 		sql, readErr := migrationFiles.ReadFile("migrations/" + name)
 		if readErr != nil {
 			return fmt.Errorf("migration %d: %w", version, readErr)
