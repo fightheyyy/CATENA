@@ -12,9 +12,10 @@ import (
 )
 
 type ClickHouseTraceStore struct {
-	conn     driver.Conn
-	otel     bool
-	readOnly bool
+	conn      driver.Conn
+	otel      bool
+	readOnly  bool
+	useRollup bool
 }
 
 // OpenOTelTraceStore never creates or alters tables. Apply the versioned
@@ -35,6 +36,10 @@ func OpenOTelTraceStore(ctx context.Context, dsn string) (*ClickHouseTraceStore,
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
+	}
+	// Auto-detect additive AggregatingMergeTree rollup table (ADR-0002).
+	if rollupErr := conn.Exec(ctx, "SELECT trace_id FROM catena_trace_rollups LIMIT 0"); rollupErr == nil {
+		s.useRollup = true
 	}
 	return s, nil
 }
@@ -77,14 +82,30 @@ func (s *ClickHouseTraceStore) Close() error {
 	return s.conn.Close()
 }
 
-func (s *ClickHouseTraceStore) ListTraces(
-	ctx context.Context,
-	ownerID string,
-	limit int,
-) ([]TraceSummary, error) {
-	// Select the page using narrow columns. Session IDs and input previews are
-	// stored separately so list queries never load potentially multi-MB text.
-	rows, err := s.query(ctx, `
+func buildListTracesQuery(useRollup bool, ownerID string, limit int) (string, []any) {
+	if useRollup {
+		return `
+SELECT
+  anyIfMerge(agent_id_state) AS agent_id,
+  argMinIfMerge(session_id_state) AS session_id,
+  trace_id,
+  argMinMerge(root_name_state) AS root_name,
+  argMinIfMerge(input_preview_state) AS input_preview,
+  argMinMerge(service_name_state) AS service_name,
+  argMinIfMerge(model_state) AS model,
+  minMerge(started_at_state) AS started_at,
+  maxMerge(ended_at_state) AS ended_at,
+  toInt64(dateDiff('millisecond', minMerge(started_at_state), maxMerge(ended_at_state))) AS duration_ms,
+  uniqExactMerge(span_count_state) AS span_count,
+  uniqExactIfMerge(error_count_state) AS error_count,
+  maxMerge(last_ingested_state) AS last_ingested_at
+FROM catena_trace_rollups
+WHERE owner_id = ?
+GROUP BY trace_id
+ORDER BY ended_at DESC, trace_id
+LIMIT ?`, []any{ownerID, limit}
+	}
+	return `
 WITH recent_traces AS (
   SELECT trace_id
   FROM catena_spans FINAL
@@ -110,7 +131,18 @@ SELECT
 FROM catena_spans FINAL
 PREWHERE owner_id = ? AND trace_id IN (SELECT trace_id FROM recent_traces)
 GROUP BY trace_id
-ORDER BY ended_at DESC, trace_id`, ownerID, limit, ownerID)
+ORDER BY ended_at DESC, trace_id`, []any{ownerID, limit, ownerID}
+}
+
+func (s *ClickHouseTraceStore) ListTraces(
+	ctx context.Context,
+	ownerID string,
+	limit int,
+) ([]TraceSummary, error) {
+	// Route tenant listing to the zero-FINAL AggregatingMergeTree rollup when
+	// migration 003 is present; otherwise fall back to narrow-column FINAL reads.
+	q, args := buildListTracesQuery(s.useRollup, ownerID, limit)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

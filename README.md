@@ -1,12 +1,12 @@
 <div align="center">
 
-# OpenFlywheel
+# CATENA (OpenFlywheel)
 
-**Don't hand-tune `AGENTS.md` and `SKILL.md` blindly.**
+**Agent Observability Platform with Managed Analysis and Improvement Agents.**
 
-Turn observed agent failures into container-tested instructions and skills. Compare reliability, tokens, and latency before you ship. Require zero regressions on your confirmed test suite.
+Turn production agent execution traces into container-verified engineering improvements. Zero-loss OTLP→Kafka→ClickHouse observability · deterministic Signals · reliable internal Analysis & Improvement Agents · Harbor double-blind regression checks and exact rollback.
 
-[English](./README.md) · [简体中文](./README.zh-CN.md) · [Run the loop](./docs/EVOLVE.md) · [Deployment](./deploy/catena-mvp1/README.md) · [API](./SPEC.md)
+[English](./README.md) · [简体中文](./README.zh-CN.md) · [Long-Term Architecture](./docs/CATENA_LONG_TERM_ARCHITECTURE.md) · [Glossary](./GLOSSARY.md) · [ADRs](./docs/adr/) · [Run the loop](./docs/EVOLVE.md) · [API](./SPEC.md)
 
 </div>
 
@@ -183,6 +183,9 @@ See the four-step walkthrough above for CLI installation and the [detailed workf
 
 ## Documentation
 
+- [Long-Term Product & System Architecture Blueprint](./docs/CATENA_LONG_TERM_ARCHITECTURE.md)
+- [Domain Glossary](./GLOSSARY.md)
+- [Architecture Decision Records (ADRs)](./docs/adr/)
 - [Architecture & Execution Boundaries](./docs/ARCHITECTURE.md)
 - [Trace Data Plane & Migrations](./docs/TRACE_DATA_PLANE.md)
 - [Product Workflow & API Spec](./SPEC.md)
