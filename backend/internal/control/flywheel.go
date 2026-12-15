@@ -60,14 +60,14 @@ func (s *HTTPServer) createFlywheel(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 400, "Supply trace, valid target baseline and two confirmed cases with expected outcomes")
 		return
 	}
-	id, ok := s.submitFlywheelRun(w, r, user, key, input)
+	id, ok := s.submitFlywheelRun(w, r, user, key, input, "single-shot")
 	if !ok {
 		return
 	}
 	writeJSON(w, 202, map[string]string{"id": id, "state": "accepted"})
 }
 
-func (s *HTTPServer) submitFlywheelRun(w http.ResponseWriter, r *http.Request, user *User, key string, input flywheelInput) (string, bool) {
+func (s *HTTPServer) submitFlywheelRun(w http.ResponseWriter, r *http.Request, user *User, key string, input flywheelInput, defaultStrategy string) (string, bool) {
 	runStore, hasRunStore := s.store.(flywheelRunStore)
 	if !hasRunStore || s.traces == nil || s.analysisRuntime == nil || s.sandbox.Token == "" {
 		writeProblem(w, 503, "Flywheel requires PostgreSQL, traces, Engine and Brain configuration")
@@ -79,7 +79,7 @@ func (s *HTTPServer) submitFlywheelRun(w http.ResponseWriter, r *http.Request, u
 		!validateRegressionCaseIDs(input.Train, input.Validation, input.RegressionCases) ||
 		input.TrainExpected == "" || input.ValidationExpected == "" || len(input.Objective) > 4000 ||
 		len(input.TrainExpected) > 4000 || len(input.ValidationExpected) > 4000 ||
-		(input.Strategy != "" && input.Strategy != "single-shot" && input.Strategy != "reflexion-multi-round" && input.Strategy != "gepa-pareto") ||
+		(input.Strategy != "" && !knownStrategy(input.Strategy)) ||
 		input.MaxRounds < 0 || input.MaxRounds > 4 || len(input.StrategyGuidance) > 4096 ||
 		!validBaseline {
 		writeProblem(w, 400, "Supply trace, valid target baseline and two confirmed cases with expected outcomes")
@@ -106,6 +106,13 @@ func (s *HTTPServer) submitFlywheelRun(w http.ResponseWriter, r *http.Request, u
 			writeProblem(w, 400, "Select an Agent Studio definition with the flywheel workflow")
 			return "", false
 		}
+		input.Strategy, ok = definition.selectStrategy(input.Strategy, defaultStrategy)
+		if !ok {
+			writeProblem(w, 400, "Select an allowed RSI strategy")
+			return "", false
+		}
+	} else if input.Strategy == "" && defaultStrategy == "gepa-pareto" {
+		input.Strategy = defaultStrategy
 	}
 	raw, _ := json.Marshal(input)
 	id := newID("flywheel")
@@ -368,7 +375,7 @@ var (
 )
 
 func isPlatformInternalSkill(name string) bool {
-	return name == "harness-improvement" || name == "trace-analysis"
+	return (strings.HasPrefix(name, "rsi-") && knownStrategy(strings.TrimPrefix(name, "rsi-"))) || name == "harness-improvement" || name == "trace-analysis"
 }
 
 func validateRegressionCaseIDs(train, validation string, regression []string) bool {

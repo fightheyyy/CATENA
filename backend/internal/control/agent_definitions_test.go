@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -68,4 +69,42 @@ func TestPostgresStudioDefinitionsIsolationRevisionAndSnapshot(t *testing.T) {
 	}
 	updated.Skills[0].Name = "trace-analysis"
 	call("alice", "PUT", updated, 400)
+}
+
+func TestManagedRSISnapshot(t *testing.T) {
+	d := AgentDefinition{Name: "triage", Workflow: "flywheel", Skills: []DefinitionSkill{{Name: "domain", Content: "rules"}}}
+	if !validAgentDefinition(d) {
+		t.Fatal("legacy definition rejected")
+	}
+	for _, ids := range [][]string{{}, {"unknown"}, {"single-shot", "single-shot"}} {
+		d.Strategies = ids
+		if validAgentDefinition(d) {
+			t.Fatal("invalid list accepted", ids)
+		}
+	}
+	for _, id := range []string{"gepa-pareto", "reflexion-multi-round", "single-shot"} {
+		d.Strategies = []string{id}
+		if !validAgentDefinition(d) {
+			t.Fatal(id)
+		}
+		raw, _ := json.Marshal(d)
+		options := improvementOptions{}
+		frozen, err := improvementDefinition(raw, &options)
+		var got AgentDefinition
+		if err != nil || json.Unmarshal(frozen, &got) != nil || options.Strategy != id ||
+			len(got.Skills) != 2 || got.Skills[0] != d.Skills[0] ||
+			got.Skills[1].Name != "rsi-"+id || !strings.Contains(got.Skills[1].Content, "name: rsi-"+id) {
+			t.Fatalf("invalid snapshot %s: %v", frozen, err)
+		}
+		if validAgentDefinition(got) {
+			t.Fatal("reserved skill accepted")
+		}
+		if _, err := improvementDefinition(raw, &improvementOptions{Strategy: "gepa-pareto"}); (err == nil) != (id == "gepa-pareto") {
+			t.Fatal("allowlist bypass", id)
+		}
+	}
+	d.Strategies = []string{"single-shot", "reflexion-multi-round"}
+	if _, ok := d.selectStrategy("", "gepa-pareto"); ok {
+		t.Fatal("disallowed default")
+	}
 }

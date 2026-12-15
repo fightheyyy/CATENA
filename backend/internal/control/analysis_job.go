@@ -157,7 +157,18 @@ func (s *HTTPServer) createAnalysisJob(w http.ResponseWriter, r *http.Request) {
 		definition = source.AgentDefinition
 		pack = *source.EvidencePack
 		var options improvementOptions
-		_ = json.Unmarshal(req.Options, &options)
+		if len(req.Options) > 0 && json.Unmarshal(req.Options, &options) != nil {
+			writeProblem(w, 400, "Invalid improvement options")
+			return
+		}
+		if len(definition) > 0 {
+			definition, err = improvementDefinition(definition, &options)
+			if err != nil {
+				writeProblem(w, 400, "Select an allowed RSI strategy")
+				return
+			}
+			req.Options, _ = json.Marshal(options)
+		}
 		var files map[string]string
 		_ = json.Unmarshal(options.Baseline, &files)
 		harness, validBaseline := validTargetBaseline(files)

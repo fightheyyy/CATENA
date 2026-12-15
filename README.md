@@ -96,6 +96,10 @@ See [the reproducible workflow and acceptance evidence](./docs/EVOLVE.md) for th
 
 ---
 
+## Configure RSI Skills
+
+In **Managed Agent → Skills → Configure RSI Skills in Workflows**, choose the workflow that includes improvement. Enable at least one method and save. Single-shot makes one proposal, Reflexion revises the last candidate, and GEPA continues from a Pareto frontier. Each improvement snapshots one method with the agent's domain skills. Investigation gets no method. Existing definitions without `strategies` allow all three. The engine retains control of budgets, validation and review.
+
 ## Measured release acceptance
 
 In the [November 21 controlled Codex run](./docs/evidence/evolve-release-20261121.json), three optimization rounds and 16 native Harbor trials produced **6/6 passing independent comparisons, zero observed regressions**, and **33.09% fewer comparison tokens**. The new training and validation checks went from 0/2 to 2/2; four historical variants stayed passing. Optimization overhead is excluded from that token comparison. One run on a small synthetic suite is not a production reliability estimate.

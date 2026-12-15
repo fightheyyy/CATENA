@@ -55,6 +55,9 @@ test("coding-agent-optimize profile runs and returns {text, files}", async () =>
       gateway: server.url.origin,
       tool_gateway: server.url.origin,
       profile: "coding-agent-optimize",
+      definition: { system_prompt: "", tools: [], skills: [
+        { name: "rsi-gepa-pareto", description: "Selected method", content: "RSI_METHOD_SENTINEL" },
+      ] },
       timeout: 20,
       checkpoint: {},
     }, AbortSignal.timeout(20000));
@@ -62,5 +65,6 @@ test("coding-agent-optimize profile runs and returns {text, files}", async () =>
     expect(result.value.files).toEqual([{ path: "AGENTS.md", content: "Use grep -rn if rg is missing." }]);
     expect(calls.length).toBe(1);
     expect(JSON.stringify(calls[0].input)).toContain("AGENTS.md");
+    expect(JSON.stringify(calls[0].input)).toContain("RSI_METHOD_SENTINEL");
   } finally { server.stop(true); }
 }, 25000);

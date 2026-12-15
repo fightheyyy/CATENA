@@ -230,9 +230,6 @@ func (s *HTTPServer) evolveSignal(w http.ResponseWriter, r *http.Request) {
 		objective = "Resolve failure signal: " + sig.Title
 	}
 	strategy := strings.TrimSpace(req.Strategy)
-	if strategy == "" {
-		strategy = "gepa-pareto"
-	}
 	maxRounds := req.MaxRounds
 	if maxRounds == 0 {
 		maxRounds = 3
@@ -263,7 +260,7 @@ func (s *HTTPServer) evolveSignal(w http.ResponseWriter, r *http.Request) {
 		MaxRounds:          maxRounds,
 		StrategyGuidance:   req.StrategyGuidance,
 	}
-	id, ok := s.submitFlywheelRun(w, r, user, key, input)
+	id, ok := s.submitFlywheelRun(w, r, user, key, input, "gepa-pareto")
 	if !ok {
 		return
 	}
