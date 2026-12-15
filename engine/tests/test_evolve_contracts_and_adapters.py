@@ -44,6 +44,8 @@ def test_detect_harness_and_validate_all_three_harnesses():
         {DSH_PROMPT: '{"personaPrefix":"ok"}', "AGENTS.md": "mixed"},
         {"CLAUDE.md": "ok", ".agents/skills/foo/SKILL.md": "mixed skill dir"},
         {"AGENTS.md": "ok", ".claude/skills/foo/SKILL.md": "mixed skill dir"},
+        {"AGENTS.md": "ok", ".agents/skills/rsi-gepa-pareto/SKILL.md": "internal"},
+        {"CLAUDE.md": "ok", ".claude/skills/rsi-single-shot/SKILL.md": "internal"},
         {"AGENTS.md": "ok", ".agents/skills/harness-improvement/SKILL.md": "internal"},
         {"AGENTS.md": "ok", ".agents/skills/trace-analysis/SKILL.md": "internal"},
         {"CLAUDE.md": "ok", ".claude/skills/harness-improvement/SKILL.md": "internal"},
