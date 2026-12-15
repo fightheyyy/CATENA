@@ -3548,3 +3548,20 @@ textarea { resize: vertical; line-height: 1.55; }
   .harness-metric { padding: 0; border-left: 0; }
   .custom-rule-fields { grid-template-columns: 1fr; }
 }
+
+.rsi-methods {
+  display: grid; gap: 8px; min-width: 0; padding: 0; margin: 10px 0; border: 0;
+}
+.rsi-methods legend { padding: 0; font-size: 14px; font-weight: 650; }
+.rsi-methods p, .rsi-methods small {
+  display: block; margin: 3px 0 5px; color: var(--text-secondary); font-size: 13px; line-height: 1.55;
+}
+.rsi-methods label {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center;
+  padding: 14px 16px; border-radius: 10px; border: 1px solid var(--border-default); cursor: pointer;
+}
+.rsi-methods label:has(:checked) { border-color: var(--accent-border); background: var(--bg-selected); }
+.rsi-methods label:hover, .rsi-methods label:focus-within { border-color: var(--accent); }
+.rsi-methods .mono { color: var(--accent); font-size: 12px; }
+.rsi-methods small { margin-bottom: 0; }
+.rsi-methods input { width: 18px; height: 18px; accent-color: var(--accent); }
