@@ -19,7 +19,9 @@ CLAUDE_PROMPT = "CLAUDE.md"
 _SKILL = re.compile(r"\.agents/skills/[a-z0-9]+(?:-[a-z0-9]+)*/SKILL\.md\Z")
 _CLAUDE_SKILL = re.compile(r"\.claude/skills/[a-z0-9]+(?:-[a-z0-9]+)*/SKILL\.md\Z")
 _DSH_PLUGIN = re.compile(r"\.dsh/plugins/[a-z0-9]+(?:-[a-z0-9]+)*\.mjs\Z")
-_INTERNAL_SKILL_NAMES = frozenset({"harness-improvement", "trace-analysis"})
+_INTERNAL_SKILL_NAMES = frozenset({
+    "harness-improvement", "trace-analysis", "rsi-single-shot", "rsi-reflexion-multi-round", "rsi-gepa-pareto",
+})
 SUPPORTED_HARNESSES = frozenset({"dsh", "codex", "claude-code"})
 _MAX_DSH_PLUGINS = 8
 _MAX_DSH_PLUGIN_BYTES = 16384

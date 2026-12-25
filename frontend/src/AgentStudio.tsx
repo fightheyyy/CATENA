@@ -1,3 +1,4 @@
+import { initialStrategy, methods } from "./rsi";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { copyText } from "./clipboard";
@@ -51,6 +52,7 @@ export function AgentStudio({
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [runStrategy, setRunStrategy] = useState("");
   const [showRun, setShowRun] = useState(false);
   const [source, setSource] = useState(initialAgentID ?? "");
   const [trace, setTrace] = useState("");
@@ -69,6 +71,7 @@ export function AgentStudio({
     });
   }, [locale]);
 
+  const allowed = draft.strategies ?? methods.map(m => m.id);
   const saved = draft.id ? agents.find((agent) => agent.id === draft.id) : undefined;
   const baseline = saved ?? emptyAgent(locale);
   const dirty = JSON.stringify(baseline) !== JSON.stringify(draft);
@@ -160,6 +163,7 @@ export function AgentStudio({
   }, [workflowID, onOpenJob]);
 
   const change = (patch: Partial<StudioAgent>) => {
+    setShowRun(false);
     setDraft((value) => ({ ...value, ...patch }));
     setStatus("");
   };
@@ -445,6 +449,7 @@ export function AgentStudio({
               className="secondary-button compact"
               disabled={!draft.id || dirty || !model?.configured || busy || Boolean(workflowID)}
               onClick={() => {
+                setRunStrategy(initialStrategy(allowed));
                 setShowRun((value) => !value);
                 setError("");
               }}
@@ -485,8 +490,8 @@ export function AgentStudio({
                       validation_case_id: String(data.get("validation") || ""),
                       train_expected: String(data.get("train_expected") || ""),
                       validation_expected: String(data.get("validation_expected") || ""),
-                      strategy: String(data.get("strategy") || "single-shot"),
-                      max_rounds: Number(data.get("max_rounds") || 1),
+                      strategy: runStrategy,
+                      max_rounds: runStrategy === "single-shot" ? 1 : Number(data.get("max_rounds") || 1),
                       strategy_guidance: String(data.get("strategy_guidance") || ""),
                       baseline: { "dsh-system-prompt.json": JSON.stringify({ personaPrefix: String(data.get("baseline") || "") }) },
                     });
@@ -552,16 +557,17 @@ export function AgentStudio({
                   <div className="two-col-fields">
                     <label className="form-field">
                       <span>{zh ? "优化策略 (RSI)" : "RSI Strategy"}</span>
-                      <select name="strategy" defaultValue="gepa-pareto">
-                        <option value="gepa-pareto">gepa-pareto</option>
-                        <option value="reflexion-multi-round">reflexion-multi-round</option>
-                        <option value="single-shot">single-shot</option>
+                      <select name="strategy" required value={runStrategy} onChange={e => setRunStrategy(e.target.value)}>
+                        {!initialStrategy(allowed) && <option value="" disabled>{zh ? "选择算法" : "Choose a method"}</option>}
+                        {methods.filter(m => allowed.includes(m.id)).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
                       </select>
                     </label>
-                    <label className="form-field">
-                      <span>{zh ? "反思轮次 (1–4)" : "Max rounds (1–4)"}</span>
-                      <input name="max_rounds" type="number" min={1} max={4} defaultValue={2} />
-                    </label>
+                    {runStrategy && runStrategy !== "single-shot" && (
+                      <label className="form-field">
+                        <span>{zh ? "反思轮次 (2–4)" : "Max rounds (2–4)"}</span>
+                        <input name="max_rounds" type="number" min={2} max={4} defaultValue={2} />
+                      </label>
+                    )}
                   </div>
                   <label className="form-field">
                     <span>{zh ? "策略指引（可选）" : "Strategy guidance (optional)"}</span>
@@ -678,6 +684,10 @@ export function AgentStudio({
                     <span>{zh ? "添加 Skill" : "Add Skill"}</span>
                   </button>
                 </div>
+                <button type="button" className="secondary-button compact" onClick={() => setTab("workflow")}>
+                  <Icon name="sparkles" />
+                  {zh ? "在工作流中配置 RSI Skills" : "Configure RSI Skills in Workflows"}
+                </button>
                 {draft.skills.map((skill, index) => (
                   <div className="skill-editor-card" key={index}>
                     <div className="two-col-fields">
@@ -774,12 +784,29 @@ export function AgentStudio({
                   <span>{zh ? "运行流程" : "Workflow"}</span>
                   <select
                     value={draft.workflow}
-                    onChange={(event) => change({ workflow: event.target.value as StudioAgent["workflow"] })}
+                    onChange={(event) => change({ workflow: event.target.value as StudioAgent["workflow"], strategies: undefined })}
                   >
                     <option value="investigate">{zh ? "任务调查 → 分析报告" : "Investigation → Report"}</option>
                     <option value="flywheel">{zh ? "任务调查 → 改进候选 → 评测 → 人工审批" : "Investigation → Candidate → Eval → Review"}</option>
                   </select>
                 </label>
+                {draft.workflow === "flywheel" && (
+                  <fieldset className="rsi-methods">
+                    <legend>{zh ? "改进算法" : "Optimization"} · RSI Skills</legend>
+                    <p>{zh ? "选择允许使用的方法。每次改进只加载一个，分析阶段不加载。" : "Allow one or more methods. Only one loads per improvement, none during analysis."}</p>
+                    {methods.map((method, index) => {
+                      const checked = allowed.includes(method.id);
+                      return (
+                        <label key={method.id}>
+                          <span className="mono">0{index + 1}</span>
+                          <span><strong>{method.name}</strong><small>{method[locale]}</small></span>
+                          <input type="checkbox" checked={checked} disabled={checked && allowed.length === 1}
+                            onChange={() => change({ strategies: checked ? allowed.filter(id => id !== method.id) : [...allowed, method.id] })} />
+                        </label>
+                      );
+                    })}
+                  </fieldset>
+                )}
               </section>
             ) : null}
 

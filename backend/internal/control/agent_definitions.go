@@ -2,10 +2,12 @@ package control
 
 import (
 	"database/sql"
+	"embed"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -23,10 +25,54 @@ type AgentDefinition struct {
 	SystemPrompt string            `json:"system_prompt"`
 	Skills       []DefinitionSkill `json:"skills"`
 	Tools        []string          `json:"tools"`
+	Strategies   []string          `json:"strategies,omitempty"`
 	Workflow     string            `json:"workflow"`
 }
 
 var definitionSkillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+//go:embed skills/rsi-*/SKILL.md
+var rsiSkills embed.FS
+
+func knownStrategy(id string) bool {
+	return id == "single-shot" || id == "reflexion-multi-round" || id == "gepa-pareto"
+}
+
+func (d AgentDefinition) selectStrategy(id, fallback string) (string, bool) {
+	if id == "" {
+		if len(d.Strategies) == 1 {
+			id = d.Strategies[0]
+		} else {
+			id = fallback
+		}
+	}
+	return id, knownStrategy(id) && (d.Strategies == nil || slices.Contains(d.Strategies, id))
+}
+
+// Freeze the method alongside domain skills so retries never load a newer prompt.
+func improvementDefinition(raw json.RawMessage, options *improvementOptions) (json.RawMessage, error) {
+	var d AgentDefinition
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return nil, err
+	}
+	id, ok := d.selectStrategy(options.Strategy, "single-shot")
+	if !ok {
+		return nil, errors.New("select an allowed RSI strategy")
+	}
+	name := "rsi-" + id
+	for _, skill := range d.Skills {
+		if skill.Name == name {
+			return nil, errors.New("reserved RSI skill name")
+		}
+	}
+	body, err := rsiSkills.ReadFile("skills/" + name + "/SKILL.md")
+	if err != nil {
+		return nil, err
+	}
+	options.Strategy = id
+	d.Skills = append(d.Skills, DefinitionSkill{Name: name, Description: "Optimization method: " + id, Content: string(body)})
+	return json.Marshal(d)
+}
 
 func validAgentDefinition(d AgentDefinition) bool {
 	if strings.TrimSpace(d.Name) == "" || len(d.Name) > 160 || len(d.Description) > 2000 || len(d.Model) > 200 ||
@@ -34,11 +80,18 @@ func validAgentDefinition(d AgentDefinition) bool {
 		(d.Workflow != "investigate" && d.Workflow != "flywheel") {
 		return false
 	}
+	if d.Strategies != nil && (d.Workflow != "flywheel" || len(d.Strategies) == 0) {
+		return false
+	}
+	for i, id := range d.Strategies {
+		if !knownStrategy(id) || slices.Contains(d.Strategies[:i], id) {
+			return false
+		}
+	}
 	seen := map[string]bool{}
 	total := 0
 	for _, skill := range d.Skills {
-		if len(skill.Name) > 80 || !definitionSkillName.MatchString(skill.Name) || seen[skill.Name] || skill.Name == "trace-analysis" ||
-			skill.Name == "harness-improvement" || strings.TrimSpace(skill.Content) == "" || len(skill.Content) > 32768 ||
+		if len(skill.Name) > 80 || !definitionSkillName.MatchString(skill.Name) || seen[skill.Name] || isPlatformInternalSkill(skill.Name) || strings.TrimSpace(skill.Content) == "" || len(skill.Content) > 32768 ||
 			len(skill.Description) > 1000 {
 			return false
 		}

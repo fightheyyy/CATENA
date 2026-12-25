@@ -227,5 +227,6 @@ jobs:
         env:
           OPENFLYWHEEL_EVALUATION_WORKSPACE: /tmp/catena-evaluation
           OPENFLYWHEEL_DOCKER_GID: "998"
+          OPENFLYWHEEL_BRAIN_TOKEN: ci-only-compose-config-validation
         run: |
           docker compose -f deploy/catena-mvp1/compose.yml -f deploy/catena-mvp1/compose.evaluation.yml config >/dev/null

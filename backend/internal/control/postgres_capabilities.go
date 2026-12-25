@@ -50,7 +50,7 @@ func (s *PostgresStore) deleteWorkflowCapability(hash string) {
 func (s *PostgresStore) loadWorkflowCapability(ctx context.Context, hash string) (*workflowAccess, bool) {
 	var access workflowAccess
 	var def []byte
-	err := s.db.QueryRowContext(ctx, `SELECT c.job_id, c.worker_id, c.job_fence, c.owner_id, c.kind, c.session_id, c.previous_job_id, COALESCE(c.definition, 'null'::jsonb)
+	err := s.db.QueryRowContext(ctx, `SELECT c.job_id, c.worker_id, c.job_fence, j.lease_until, c.owner_id, c.kind, c.session_id, c.previous_job_id, COALESCE(c.definition, 'null'::jsonb)
 		FROM workflow_capabilities c
 		JOIN spiral_evolution_jobs j ON j.job_id = c.job_id
 		WHERE c.capability_hash = $1
@@ -59,7 +59,7 @@ func (s *PostgresStore) loadWorkflowCapability(ctx context.Context, hash string)
 		  AND j.state = 'running'
 		  AND NOT j.cancel_requested
 		  AND j.lease_until > clock_timestamp()`, hash).Scan(
-		&access.lease.JobID, &access.lease.WorkerID, &access.lease.Fence,
+		&access.lease.JobID, &access.lease.WorkerID, &access.lease.Fence, &access.lease.Until,
 		&access.owner, &access.kind, &access.session, &access.previous, &def,
 	)
 	if err != nil {

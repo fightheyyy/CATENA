@@ -185,6 +185,7 @@ export type DatasetVersion = {
 };
 
 export type StudioAgent = {
+ strategies?: string[];
  id: string; revision: number; name: string; description: string; model: string; system_prompt: string;
  skills: { name: string; description: string; content: string }[];
  tools: string[]; workflow: "investigate" | "flywheel";
