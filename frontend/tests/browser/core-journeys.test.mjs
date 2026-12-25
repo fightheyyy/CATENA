@@ -287,3 +287,32 @@ test("Analysis report is visible before collapsed history on narrow screens", as
  await noOverflow(page);
  await screenshot(page, "analysis-report-mobile");
 });
+
+test("Managed Agent limits RSI skills across save, reload and launch", async t => {
+  const { page, origin, state } = await setup(t);
+  state.modelConfigured = true;
+  await page.goto(origin + "/studio");
+  await page.getByRole("textbox", { name: "分析 Agent 名称", exact: true }).fill("代码审查助手");
+  const workflow = page.getByRole("button", { name: "Workflows", exact: true });
+  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  await page.getByRole("button", { name: "在工作流中配置 RSI Skills" }).click();
+  await page.getByLabel("运行流程").selectOption("flywheel");
+  const methods = page.locator(".rsi-methods");
+  await methods.getByLabel(/GEPA/).uncheck();
+  await screenshot(page, "rsi-methods");
+  await methods.getByLabel(/Single-shot/).uncheck();
+  assert.ok(await methods.getByLabel(/Reflexion/).isDisabled());
+  await page.getByRole("button", { name: "保存分析 Agent", exact: true }).click();
+  await visible(page.getByRole("status"));
+  assert.deepEqual(state.definitions[0].strategies, ["reflexion-multi-round"]);
+  await page.reload();
+  await visible(page.getByRole("heading", { name: "代码审查助手", exact: true }));
+  await page.getByRole("button", { name: "选择分析对象", exact: true }).click();
+  assert.deepEqual(await page.locator('select[name="strategy"] option').allTextContents(), ["Reflexion"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "选择分析对象", exact: true }).click();
+  await workflow.click();
+  await visible(methods);
+  await noOverflow(page);
+  await screenshot(page, "rsi-mobile");
+});

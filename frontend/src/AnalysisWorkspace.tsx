@@ -1,3 +1,4 @@
+import { initialStrategy, methods } from "./rsi";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { copyText } from "./clipboard";
@@ -399,6 +400,8 @@ export function AnalysisWorkspace({
 
             {selected.pipeline === "analyze" && selected.state === "completed" ? (
               <StartImprovement
+                key={selected.job_id}
+                allowed={selected.agent_definition?.strategies}
                 jobID={selected.job_id}
                 locale={locale}
                 initialHarness={inferTargetHarness(targetAgent)}
@@ -600,11 +603,13 @@ function ProblemReport({
 }
 
 function StartImprovement({
+  allowed,
   jobID,
   locale,
   initialHarness = "codex",
   onStarted,
 }: {
+  allowed?: string[];
   jobID: string;
   locale: "zh" | "en";
   initialHarness?: TargetHarness;
@@ -616,7 +621,7 @@ function StartImprovement({
   const [caseID, setCaseID] = useState("");
   const [harness, setHarness] = useState<TargetHarness>(initialHarness);
   const [baseline, setBaseline] = useState(() => defaultBaselineForHarness(initialHarness).content);
-  const [strategy, setStrategy] = useState("gepa-pareto");
+  const [strategy, setStrategy] = useState(() => initialStrategy(allowed));
   const [rounds, setRounds] = useState(3);
   const [guidance, setGuidance] = useState("");
   const [error, setError] = useState("");
@@ -716,10 +721,9 @@ function StartImprovement({
 
             <div className="form-field">
               <label htmlFor="improvement-strategy">{zh ? "优化策略 (RSI Strategy)" : "Optimization strategy (RSI)"}</label>
-              <select id="improvement-strategy" value={strategy} onChange={(e) => setStrategy(e.target.value)}>
-                <option value="gepa-pareto">{zh ? "gepa-pareto · 帕累托归档演进" : "gepa-pareto · Pareto archive evolution"}</option>
-                <option value="reflexion-multi-round">{zh ? "reflexion-multi-round · 多轮失败反思" : "reflexion-multi-round · Multi-round reflection"}</option>
-                <option value="single-shot">{zh ? "single-shot · 单轮基线改进" : "single-shot · Single-shot baseline"}</option>
+              <select id="improvement-strategy" required value={strategy} onChange={(e) => setStrategy(e.target.value)}>
+                {!initialStrategy(allowed) && <option value="" disabled>{zh ? "选择算法" : "Choose a method"}</option>}
+                {methods.filter(m => !allowed || allowed.includes(m.id)).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
             </div>
 
