@@ -39,3 +39,25 @@ SELECT
 FROM otel_traces
 WHERE CatenaOwnerId != ''
 GROUP BY owner_id, trace_id;
+
+-- Backfill pre-existing spans from otel_traces FINAL after creating the MV so
+-- existing environments do not lose historical traces on upgrade. Overlapping
+-- inserts during backfill are safely deduplicated by uniqExactState(SpanId).
+INSERT INTO catena_trace_rollups
+SELECT
+    CatenaOwnerId AS owner_id,
+    TraceId AS trace_id,
+    anyIfState(CatenaAgentId, toUInt8(CatenaAgentId != '')) AS agent_id_state,
+    argMinIfState(CatenaSessionId, tuple(CatenaSessionPriority, Timestamp), toUInt8(CatenaSessionId != '')) AS session_id_state,
+    argMinState(SpanName, tuple(toUInt8(ParentSpanId != ''), Timestamp)) AS root_name_state,
+    argMinIfState(CatenaInputPreview, Timestamp, toUInt8(CatenaInputPreview != '')) AS input_preview_state,
+    argMinState(ServiceName, Timestamp) AS service_name_state,
+    argMinIfState(CatenaModel, tuple(Timestamp, SpanId), toUInt8(CatenaModel != '')) AS model_state,
+    minState(Timestamp) AS started_at_state,
+    maxState(Timestamp + toIntervalNanosecond(Duration)) AS ended_at_state,
+    uniqExactState(SpanId) AS span_count_state,
+    uniqExactIfState(SpanId, toUInt8(StatusCode = 'Error')) AS error_count_state,
+    maxState(CatenaIngestedAt) AS last_ingested_state
+FROM otel_traces FINAL
+WHERE CatenaOwnerId != ''
+GROUP BY owner_id, trace_id;

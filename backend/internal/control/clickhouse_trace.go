@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -38,10 +39,39 @@ func OpenOTelTraceStore(ctx context.Context, dsn string) (*ClickHouseTraceStore,
 		return nil, err
 	}
 	// Auto-detect additive AggregatingMergeTree rollup table (ADR-0002).
-	if rollupErr := conn.Exec(ctx, "SELECT trace_id FROM catena_trace_rollups LIMIT 0"); rollupErr == nil {
-		s.useRollup = true
+	useRollup, err := detectTraceRollup(ctx, conn.Exec)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
 	}
+	s.useRollup = useRollup
 	return s, nil
+}
+
+func detectTraceRollup(
+	ctx context.Context,
+	exec func(context.Context, string, ...any) error,
+) (bool, error) {
+	err := exec(ctx, "SELECT trace_id FROM catena_trace_rollups LIMIT 0")
+	if err == nil {
+		return true, nil
+	}
+	if isClickHouseUnknownTable(err) {
+		return false, nil
+	}
+	return false, fmt.Errorf("probe catena_trace_rollups: %w", err)
+}
+
+func isClickHouseUnknownTable(err error) bool {
+	if err == nil {
+		return false
+	}
+	var chErr *clickhouse.Exception
+	if errors.As(err, &chErr) && chErr.Code == 60 {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "UNKNOWN_TABLE") || strings.Contains(msg, "doesn't exist")
 }
 
 // OpenLegacyTraceReader is a rollback reader for retained historical data.
@@ -82,9 +112,8 @@ func (s *ClickHouseTraceStore) Close() error {
 	return s.conn.Close()
 }
 
-func buildListTracesQuery(useRollup bool, ownerID string, limit int) (string, []any) {
-	if useRollup {
-		return `
+func buildRollupListTracesQuery(ownerID string, limit int) (string, []any) {
+	return `
 SELECT
   anyIfMerge(agent_id_state) AS agent_id,
   argMinIfMerge(session_id_state) AS session_id,
@@ -104,7 +133,9 @@ WHERE owner_id = ?
 GROUP BY trace_id
 ORDER BY ended_at DESC, trace_id
 LIMIT ?`, []any{ownerID, limit}
-	}
+}
+
+func buildFinalListTracesQuery(ownerID string, limit int) (string, []any) {
 	return `
 WITH recent_traces AS (
   SELECT trace_id
@@ -141,8 +172,17 @@ func (s *ClickHouseTraceStore) ListTraces(
 ) ([]TraceSummary, error) {
 	// Route tenant listing to the zero-FINAL AggregatingMergeTree rollup when
 	// migration 003 is present; otherwise fall back to narrow-column FINAL reads.
-	q, args := buildListTracesQuery(s.useRollup, ownerID, limit)
-	rows, err := s.query(ctx, q, args...)
+	var (
+		rows driver.Rows
+		err  error
+	)
+	if s.useRollup {
+		q, args := buildRollupListTracesQuery(ownerID, limit)
+		rows, err = s.conn.Query(ctx, q, args...)
+	} else {
+		q, args := buildFinalListTracesQuery(ownerID, limit)
+		rows, err = s.query(ctx, q, args...)
+	}
 	if err != nil {
 		return nil, err
 	}

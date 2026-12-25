@@ -100,7 +100,7 @@ flowchart TD
 | 模块 | 架构定位 | 核心源码与配置路径 |
 | :--- | :--- | :--- |
 | **Kafka + ClickHouse** | 零丢数可观测数据底座 + 零 `FINAL` 分层查询 | [collector_trace.go](../backend/internal/control/collector_trace.go)、[trace_admission.go](../backend/internal/control/trace_admission.go)、[clickhouse_trace.go](../backend/internal/control/clickhouse_trace.go)、[001_otel_traces.sql](../deploy/catena-mvp1/telemetry/migrations/001_otel_traces.sql)、[003_trace_summary_mv.sql](../deploy/catena-mvp1/telemetry/migrations/003_trace_summary_mv.sql) |
-| **Signal** | 无 LLM 成本从 Trace 中发现高频异常与回归 | [signals.go](../backend/internal/control/signals.go)、[detectors.go](../backend/internal/control/detectors.go) |
+| **Signal** | 无 LLM 成本从 Trace 中发现高频失败指纹与回归 | [signals.go](../backend/internal/control/signals.go)、[detectors.go](../backend/internal/control/detectors.go) |
 | **Analysis Agent** | 内部托管式故障根因归因 Agent | [trace_investigation.go](../backend/internal/control/trace_investigation.go)、[analysis_workflow.go](../backend/internal/control/analysis_workflow.go) |
 | **Improvement Agent** | 根据归因与确认用例生成候选改进（GEPA-Pareto） | [evolve.go](../backend/internal/control/evolve.go)、[engine/](../engine/) |
 | **Go 分布式调度器** | 可靠调度内部 Managed Agent 异步长任务 | [analysis_worker.go](../backend/internal/control/analysis_worker.go)、[analysis_queue.go](../backend/internal/control/analysis_queue.go)、[harness_workflow.go](../backend/internal/control/harness_workflow.go) |

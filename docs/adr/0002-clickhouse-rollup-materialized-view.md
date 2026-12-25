@@ -18,6 +18,6 @@ We add an additive `AggregatingMergeTree` rollup table and Materialized View (`c
 
 ## Consequences
 
-- **Exactness under redelivery**: `uniqExactState(SpanId)` keeps trace span counts exact even when Kafka delivers duplicate spans during broker or consumer recovery.
-- **Zero-downtime rollout**: Migration `003_trace_summary_mv.sql` is purely additive; `OpenOTelTraceStore` auto-detects `catena_trace_rollups` and transparently falls back to `catena_otel_spans` if not yet migrated.
+- **Exactness under identical redelivery**: `uniqExactState(SpanId)` keeps trace span counts exact when Kafka delivers duplicate copies of the same span during broker or consumer recovery. Conflicting span mutations (e.g., the same `SpanId` rewritten with a different `StatusCode`) are resolved authoritatively on `GetTrace` via `catena_otel_spans` (`ReplacingMergeTree FINAL`).
+- **Zero-downtime rollout with historical backfill**: Migration `003_trace_summary_mv.sql` is purely additive and runs an idempotent backfill from `otel_traces FINAL` immediately after creating the Materialized View so existing environments retain historical traces. `OpenOTelTraceStore` detects `catena_trace_rollups`, falls back to `catena_otel_spans` only on `UNKNOWN_TABLE`, and surfaces transient connection errors.
 - **Storage overhead**: One compact summary row per trace (~1% of raw span storage) in exchange for eliminating full-tenant `FINAL` scans on the hot list path.
